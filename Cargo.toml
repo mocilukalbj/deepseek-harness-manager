@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "crates/dsh-core", "crates/dsh-manager", "crates/dsh-webview"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "dsh-wsl-tauri"
 version = "0.1.0"

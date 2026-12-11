@@ -18,3 +18,4 @@ __pycache__/
 
 /ui-build-darwin.json
 /ui-build-darwin.json.tmp
+/target-win/
