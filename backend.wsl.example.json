@@ -3,5 +3,6 @@
   "user": "your-linux-user",
   "home": "/home/your-linux-user",
   "port": 3080,
-  "safe_port": 3081
+  "safe_port": 3081,
+  "web_open_mode": "browser"
 }

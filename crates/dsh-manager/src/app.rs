@@ -1,5 +1,16 @@
+//! dshm 五页签状态机：启动与前端 / 内核版本 / dsh-tui / 插件与配置 / 操作日志。
+//!
+//! 所有维护操作经 dsh-core `Request`/`Response` 分发（含任务一新增的
+//! TUI 管理、共享配置与插件同步请求）；`Response::TuiLaunch(plan)` 由运行
+//! 循环（main.rs）执行 TTY 前台交接，退出后经 `WorkEvent::TuiExited` 回流。
+
+use crate::frontend::OpenMode;
 use dsh_core::validation::CORE;
-use dsh_core::{Inventory, RangeStatus, Request, Response, VersionInfo, VersionsResult};
+use dsh_core::{
+    Inventory, ProfileConfigPriority, RangeStatus, Request, Response, SharedConfigStatus,
+    SharedConfigStatusReport, TuiAlignment, TuiDoctorReport, TuiInventory, VersionInfo,
+    VersionsResult, TUI_PACKAGE,
+};
 use ratatui::layout::Rect;
 use ratatui::widgets::ListState;
 use std::collections::{BTreeMap, HashSet};
@@ -8,19 +19,32 @@ use std::collections::{BTreeMap, HashSet};
 pub enum Tab {
     Launch,
     Kernel,
+    Tui,
     Plugins,
     Logs,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Launch, Tab::Kernel, Tab::Plugins, Tab::Logs];
+    pub const ALL: [Tab; 5] = [Tab::Launch, Tab::Kernel, Tab::Tui, Tab::Plugins, Tab::Logs];
 
     pub fn title(self) -> &'static str {
         match self {
-            Tab::Launch => "1 启动与恢复",
+            Tab::Launch => "1 启动与前端",
             Tab::Kernel => "2 内核版本",
-            Tab::Plugins => "3 插件管理",
-            Tab::Logs => "4 操作日志",
+            Tab::Tui => "3 dsh-tui",
+            Tab::Plugins => "4 插件与配置",
+            Tab::Logs => "5 操作日志",
+        }
+    }
+
+    /// 窄终端（<100 列）使用的紧凑页签名。
+    pub fn short_title(self) -> &'static str {
+        match self {
+            Tab::Launch => "1 启动",
+            Tab::Kernel => "2 内核",
+            Tab::Tui => "3 TUI",
+            Tab::Plugins => "4 插件",
+            Tab::Logs => "5 日志",
         }
     }
 }
@@ -37,6 +61,7 @@ pub enum NoticeKind {
 pub enum QueryKind {
     Core,
     Plugin,
+    Tui,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +72,15 @@ pub enum KernelFocus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TuiFocus {
+    Managed,
+    Versions,
+    Report,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluginFocus {
+    Shared,
     Installed,
     Versions,
     Compat,
@@ -58,6 +91,44 @@ pub enum EditField {
     CoreVersion,
     PluginPackage,
     PluginVersion,
+    TuiVersion,
+}
+
+/// 共享配置操作（均需二次确认）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedAction {
+    Unify(ProfileConfigPriority),
+    MergeDrift,
+    Split,
+}
+
+impl SharedAction {
+    pub fn title(self) -> String {
+        match self {
+            Self::Unify(ProfileConfigPriority::WebFirst) => "整合为共享配置（Web 优先）".into(),
+            Self::Unify(ProfileConfigPriority::TuiFirst) => "整合为共享配置（TUI 优先）".into(),
+            Self::MergeDrift => "合并漂移项".into(),
+            Self::Split => "拆回独立配置".into(),
+        }
+    }
+
+    pub fn detail(self) -> String {
+        match self {
+            Self::Unify(p) => format!(
+                "将合并 web 与 dsh-tui 的 cordis.patch.yml 到 $DSH_HOME/cordis.patch.yml，冲突按{}解决，两侧 profile 补丁置为占位空数组。普通后端会先停止。",
+                match p {
+                    ProfileConfigPriority::WebFirst => "Web 优先",
+                    ProfileConfigPriority::TuiFirst => "TUI 优先",
+                }
+            ),
+            Self::MergeDrift => {
+                "按上次整合的优先侧重新合并两侧与共享正本，消除漂移。普通后端会先停止。".into()
+            }
+            Self::Split => {
+                "共享内容将回写到 web 与 dsh-tui 两个 profile 的 cordis.patch.yml，并移除共享正本。".into()
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +144,26 @@ pub enum InputMode {
         profile: String,
         package: String,
     },
+    ConfirmUninstallTui {
+        version: String,
+        entry: String,
+        uninstall_path: String,
+    },
+    ConfirmShared {
+        action: SharedAction,
+    },
+}
+
+impl InputMode {
+    pub fn is_modal(&self) -> bool {
+        matches!(
+            self,
+            Self::ConfirmUninstallCore { .. }
+                | Self::ConfirmRemovePlugin { .. }
+                | Self::ConfirmUninstallTui { .. }
+                | Self::ConfirmShared { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +171,14 @@ pub enum CompatView {
     Message { text: String, is_error: bool },
     Loading(String),
     Loaded(VersionInfo),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DoctorView {
+    Idle,
+    Loading,
+    Loaded(TuiDoctorReport),
+    Error(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,12 +190,25 @@ pub enum ClickAction {
     StopNormal,
     OpenSafe,
     StopSafe,
+    ToggleOpenMode,
+    LaunchTui,
+    LaunchTuiSafe,
+    RunDoctor,
     GoKernel,
+    GoTui,
     FocusKernel(KernelFocus),
     SelectCore(usize),
     SwitchSelectedCore,
     PromptUninstallSelectedCore,
     ConfirmUninstall,
+    FocusTui(TuiFocus),
+    SelectManagedTui(usize),
+    SwitchSelectedTui,
+    PromptUninstallSelectedTui,
+    ConfirmUninstallTui,
+    AlignTuiToProfile,
+    AlignTuiToLauncher,
+    InstallTui,
     FocusPlugin(PluginFocus),
     CycleProfile,
     SelectPlugin(usize),
@@ -104,7 +216,14 @@ pub enum ClickAction {
     ToggleSelectedPlugin,
     PromptRemoveSelectedPlugin,
     ToggleSelectedPluginPeers,
+    SyncSelectedPlugin,
     ConfirmRemovePlugin,
+    SharedUnifyWeb,
+    SharedUnifyTui,
+    SharedMerge,
+    SharedSplit,
+    ToggleSharedDiff,
+    ConfirmShared,
     CancelModal,
     EditField(EditField),
     FetchVersions(QueryKind),
@@ -121,6 +240,9 @@ pub enum ScrollTarget {
     Cores,
     CoreVersions,
     CoreCompat,
+    TuiManaged,
+    TuiVersions,
+    TuiReport,
     InstalledPlugins,
     PluginVersions,
     PluginCompat,
@@ -241,6 +363,8 @@ impl QueryState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkKind {
     Refresh { silent: bool },
+    TuiRefresh { silent: bool },
+    SharedRefresh,
     Mutation(Request),
     FetchVersions {
         kind: QueryKind,
@@ -253,6 +377,7 @@ pub enum WorkKind {
         package: String,
         version: String,
     },
+    Doctor { gen: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,6 +391,12 @@ pub enum WorkEvent {
     Completed {
         kind: WorkKind,
         result: Result<Response, String>,
+    },
+    /// TTY 交接完成后由运行循环注入：反馈退出码并触发静默刷新。
+    TuiExited {
+        safe: bool,
+        code: Option<i32>,
+        error: Option<String>,
     },
     WebViewError(String),
 }
@@ -281,9 +412,25 @@ pub struct App {
     pub notice_kind: NoticeKind,
     pub startup_mode: Option<String>,
     pub startup_dispatched: bool,
+    pub open_mode: OpenMode,
     pub kernel_focus: KernelFocus,
     pub core_index: usize,
     pub core_list_state: ListState,
+    pub tui: Option<TuiInventory>,
+    pub tui_refresh_in_flight: bool,
+    pub tui_focus: TuiFocus,
+    pub managed_index: usize,
+    pub managed_list_state: ListState,
+    pub tui_query: QueryState,
+    pub doctor: DoctorView,
+    pub doctor_gen: u64,
+    pub doctor_show: bool,
+    pub report_scroll: u16,
+    pub report_max_scroll: u16,
+    pub shared: Option<SharedConfigStatusReport>,
+    pub shared_refresh_in_flight: bool,
+    pub shared_expanded: bool,
+    pub shared_priority: ProfileConfigPriority,
     pub plugin_focus: PluginFocus,
     pub selected_profile: String,
     pub plugin_index: usize,
@@ -310,9 +457,25 @@ impl App {
             notice_kind: NoticeKind::Info,
             startup_mode,
             startup_dispatched: false,
+            open_mode: OpenMode::Browser,
             kernel_focus: KernelFocus::Cores,
             core_index: 0,
             core_list_state: ListState::default(),
+            tui: None,
+            tui_refresh_in_flight: false,
+            tui_focus: TuiFocus::Managed,
+            managed_index: 0,
+            managed_list_state: ListState::default(),
+            tui_query: QueryState::new(),
+            doctor: DoctorView::Idle,
+            doctor_gen: 0,
+            doctor_show: false,
+            report_scroll: 0,
+            report_max_scroll: 0,
+            shared: None,
+            shared_refresh_in_flight: false,
+            shared_expanded: false,
+            shared_priority: ProfileConfigPriority::WebFirst,
             plugin_focus: PluginFocus::Installed,
             selected_profile: String::new(),
             plugin_index: 0,
@@ -336,6 +499,7 @@ impl App {
         match kind {
             QueryKind::Core => &self.core_query,
             QueryKind::Plugin => &self.plugin_query,
+            QueryKind::Tui => &self.tui_query,
         }
     }
 
@@ -343,6 +507,7 @@ impl App {
         match kind {
             QueryKind::Core => &mut self.core_query,
             QueryKind::Plugin => &mut self.plugin_query,
+            QueryKind::Tui => &mut self.tui_query,
         }
     }
 
@@ -374,23 +539,40 @@ impl App {
         self.reset_details(kind, "尚未选择要查看的版本。");
     }
 
-    pub fn request_initial_refresh(&mut self) -> Option<PendingWork> {
+    pub fn request_initial_refresh(&mut self) -> Vec<PendingWork> {
         self.request_refresh(false)
     }
 
-    pub fn request_refresh(&mut self, silent: bool) -> Option<PendingWork> {
-        if self.refresh_in_flight {
-            return None;
+    /// 一次刷新同时覆盖内核清单、dsh-tui 清单与共享配置状态。
+    pub fn request_refresh(&mut self, silent: bool) -> Vec<PendingWork> {
+        let mut work = Vec::new();
+        if !self.refresh_in_flight {
+            self.refresh_in_flight = true;
+            if !silent {
+                for kind in [QueryKind::Core, QueryKind::Plugin, QueryKind::Tui] {
+                    self.reset_details(kind, "状态已刷新，请重新查看兼容声明。");
+                }
+            }
+            work.push(PendingWork {
+                kind: WorkKind::Refresh { silent },
+                request: Request::Status,
+            });
         }
-        self.refresh_in_flight = true;
-        if !silent {
-            self.reset_details(QueryKind::Core, "状态已刷新，请重新查看兼容声明。");
-            self.reset_details(QueryKind::Plugin, "状态已刷新，请重新查看兼容声明。");
+        if !self.tui_refresh_in_flight {
+            self.tui_refresh_in_flight = true;
+            work.push(PendingWork {
+                kind: WorkKind::TuiRefresh { silent },
+                request: Request::TuiInventory,
+            });
         }
-        Some(PendingWork {
-            kind: WorkKind::Refresh { silent },
-            request: Request::Status,
-        })
+        if !self.shared_refresh_in_flight {
+            self.shared_refresh_in_flight = true;
+            work.push(PendingWork {
+                kind: WorkKind::SharedRefresh,
+                request: Request::SharedConfigStatus,
+            });
+        }
+        work
     }
 
     pub fn can_open_normal(&self) -> bool {
@@ -407,6 +589,56 @@ impl App {
 
     pub fn can_stop_safe(&self) -> bool {
         !self.busy && self.state.as_ref().map(|s| s.safe_running).unwrap_or(false)
+    }
+
+    pub fn can_launch_tui(&self) -> bool {
+        !self.busy
+            && self
+                .tui
+                .as_ref()
+                .map(|t| t.current.is_some())
+                .unwrap_or(false)
+    }
+
+    pub fn can_run_doctor(&self) -> bool {
+        !self.busy && !matches!(self.doctor, DoctorView::Loading)
+    }
+
+    pub fn can_switch_selected_tui(&self) -> bool {
+        !self.busy
+            && self
+                .tui
+                .as_ref()
+                .and_then(|t| t.versions.get(self.managed_index))
+                .map(|v| !v.current)
+                .unwrap_or(false)
+    }
+
+    pub fn can_uninstall_selected_tui(&self) -> bool {
+        !self.busy
+            && self
+                .tui
+                .as_ref()
+                .and_then(|t| t.versions.get(self.managed_index))
+                .map(|v| v.can_uninstall && !v.current)
+                .unwrap_or(false)
+    }
+
+    pub fn can_align_tui_to_profile(&self) -> bool {
+        !self.busy
+            && self
+                .tui
+                .as_ref()
+                .and_then(|t| t.profile_version.as_ref())
+                .is_some()
+    }
+
+    pub fn can_align_tui_to_launcher(&self) -> bool {
+        !self.busy && self.tui.as_ref().map(|t| t.current.is_some()).unwrap_or(false)
+    }
+
+    pub fn can_install_tui(&self) -> bool {
+        !self.busy
     }
 
     pub fn can_switch_selected_core(&self) -> bool {
@@ -440,7 +672,7 @@ impl App {
         self.busy = true;
         self.input_mode = InputMode::Normal;
         self.set_notice(message, NoticeKind::Busy);
-        for kind in [QueryKind::Core, QueryKind::Plugin] {
+        for kind in [QueryKind::Core, QueryKind::Plugin, QueryKind::Tui] {
             let q = self.query_mut(kind);
             q.list_gen += 1;
             q.loading_list = false;
@@ -452,14 +684,19 @@ impl App {
         })
     }
 
+    fn query_package(&self, kind: QueryKind) -> String {
+        match kind {
+            QueryKind::Core => CORE.to_string(),
+            QueryKind::Plugin => self.plugin_name_input.trim().to_string(),
+            QueryKind::Tui => TUI_PACKAGE.to_string(),
+        }
+    }
+
     pub fn fetch_versions(&mut self, kind: QueryKind) -> Option<PendingWork> {
         if self.busy || self.query(kind).loading_list {
             return None;
         }
-        let name = match kind {
-            QueryKind::Core => CORE.to_string(),
-            QueryKind::Plugin => self.plugin_name_input.trim().to_string(),
-        };
+        let name = self.query_package(kind);
         self.reset_versions(kind);
         let q = self.query_mut(kind);
         q.list_gen += 1;
@@ -484,10 +721,7 @@ impl App {
         if q_ro.loading_list || q_ro.loading_detail {
             return None;
         }
-        let name = match kind {
-            QueryKind::Core => CORE.to_string(),
-            QueryKind::Plugin => self.plugin_name_input.trim().to_string(),
-        };
+        let name = self.query_package(kind);
         let version = q_ro.version_input.trim().to_string();
         let q = self.query_mut(kind);
         q.detail_gen += 1;
@@ -499,6 +733,9 @@ impl App {
         q.expanded_plugins.clear();
         q.show_other_peers = false;
         q.compat = CompatView::Loading(format!("正在读取 {name} @ {version} 的兼容声明…"));
+        if kind == QueryKind::Tui {
+            self.doctor_show = false;
+        }
         Some(PendingWork {
             kind: WorkKind::LoadDetails {
                 kind,
@@ -530,6 +767,26 @@ impl App {
             .iter()
             .find(|p| p.name == self.selected_profile)
             .or_else(|| state.profiles.first())
+    }
+
+    pub fn selected_plugin(&self) -> Option<&dsh_core::PluginEntry> {
+        self.current_profile()
+            .and_then(|p| p.plugins.get(self.plugin_index))
+    }
+
+    /// dsh-tui 受保护：禁用移除/停用/同步，提示前往页签 3。
+    pub fn selected_plugin_protected(&self) -> bool {
+        self.selected_plugin()
+            .map(|pl| pl.name == TUI_PACKAGE)
+            .unwrap_or(false)
+    }
+
+    pub fn sync_target_profile(&self) -> Option<&'static str> {
+        match self.selected_profile.as_str() {
+            "web" => Some("dsh-tui"),
+            "dsh-tui" => Some("web"),
+            _ => None,
+        }
     }
 
     fn apply_inventory(&mut self, inv: Inventory) {
@@ -578,11 +835,74 @@ impl App {
         }
     }
 
+    fn apply_tui_inventory(&mut self, inv: TuiInventory) {
+        let len = inv.versions.len();
+        if len == 0 {
+            self.managed_index = 0;
+        } else if self.managed_index >= len {
+            self.managed_index = len - 1;
+        }
+        self.tui = Some(inv);
+    }
+
+    fn startup_follow_up(&mut self) -> Vec<PendingWork> {
+        let mut follow_up = Vec::new();
+        if self.startup_dispatched {
+            return follow_up;
+        }
+        self.startup_dispatched = true;
+        let Some(mode) = self.startup_mode.clone() else {
+            return follow_up;
+        };
+        let work = match mode.as_str() {
+            "normal" => self.start_mutation(Request::OpenNormal, "正在打开 普通模式…"),
+            "safe" => self.start_mutation(Request::OpenSafe, "正在打开 安全模式…"),
+            "tui" => self.start_mutation(
+                Request::PrepareTuiLaunch { safe: false },
+                "正在交接终端给 dsh-tui（前台运行）…",
+            ),
+            "safe-tui" => self.start_mutation(
+                Request::PrepareTuiLaunch { safe: true },
+                "正在交接终端给 dsh-tui 安全模式…",
+            ),
+            _ => None,
+        };
+        if let Some(work) = work {
+            follow_up.push(work);
+        }
+        follow_up
+    }
+
     pub fn handle_work_event(&mut self, event: WorkEvent) -> Vec<PendingWork> {
         let mut follow_up = Vec::new();
         match event {
             WorkEvent::WebViewError(err) => {
                 self.set_notice(err, NoticeKind::Error);
+            }
+            WorkEvent::TuiExited { safe, code, error } => {
+                self.busy = false;
+                let label = if safe { "dsh-tui 安全模式" } else { "dsh-tui" };
+                match error {
+                    Some(err) => self.set_notice(
+                        format!("{label} 交接失败：{err}"),
+                        NoticeKind::Error,
+                    ),
+                    None => {
+                        let exit = match code {
+                            Some(code) => format!("退出码 {code}"),
+                            None => "被信号终止".into(),
+                        };
+                        self.set_notice(
+                            format!("{label} 已退出（{exit}），终端已恢复。"),
+                            if code == Some(0) {
+                                NoticeKind::Success
+                            } else {
+                                NoticeKind::Info
+                            },
+                        );
+                    }
+                }
+                follow_up.extend(self.request_refresh(true));
             }
             WorkEvent::Completed { kind, result } => match kind {
                 WorkKind::Refresh { silent } => {
@@ -590,32 +910,35 @@ impl App {
                     match result {
                         Ok(Response::Inventory(inv)) => {
                             self.apply_inventory(inv);
-                            if !self.startup_dispatched {
-                                self.startup_dispatched = true;
-                                if let Some(mode) = self.startup_mode.clone() {
-                                    if mode == "normal" {
-                                        if let Some(work) = self.start_mutation(
-                                            Request::OpenNormal,
-                                            "正在打开 普通模式…",
-                                        ) {
-                                            follow_up.push(work);
-                                        }
-                                    } else if mode == "safe" {
-                                        if let Some(work) = self.start_mutation(
-                                            Request::OpenSafe,
-                                            "正在打开 安全模式…",
-                                        ) {
-                                            follow_up.push(work);
-                                        }
-                                    }
-                                }
-                            }
+                            follow_up.extend(self.startup_follow_up());
                         }
                         Ok(_) => {}
                         Err(err) => {
                             if !silent {
                                 self.set_notice(err, NoticeKind::Error);
                             }
+                        }
+                    }
+                }
+                WorkKind::TuiRefresh { silent } => {
+                    self.tui_refresh_in_flight = false;
+                    match result {
+                        Ok(Response::TuiInventory(inv)) => self.apply_tui_inventory(inv),
+                        Ok(_) => {}
+                        Err(err) => {
+                            if !silent {
+                                self.set_notice(format!("读取 dsh-tui 状态失败：{err}"), NoticeKind::Error);
+                            }
+                        }
+                    }
+                }
+                WorkKind::SharedRefresh => {
+                    self.shared_refresh_in_flight = false;
+                    match result {
+                        Ok(Response::SharedConfig(report)) => self.shared = Some(report),
+                        Ok(_) => {}
+                        Err(err) => {
+                            self.set_notice(format!("读取共享配置状态失败：{err}"), NoticeKind::Error);
                         }
                     }
                 }
@@ -626,12 +949,31 @@ impl App {
                         Ok(Response::Open(_)) => {
                             self.set_notice("已打开 DeepSeek Harness。", NoticeKind::Success)
                         }
+                        Ok(Response::TuiLaunch(_)) => self.set_notice(
+                            "终端已交接给 dsh-tui（前台运行），退出后自动返回管理界面。",
+                            NoticeKind::Info,
+                        ),
                         Ok(_) => self.set_notice("操作完成。", NoticeKind::Success),
                         Err(err) => self.set_notice(err, NoticeKind::Error),
                     }
-                    if !self.refresh_in_flight {
-                        if let Some(work) = self.request_refresh(true) {
-                            follow_up.push(work);
+                    follow_up.extend(self.request_refresh(true));
+                }
+                WorkKind::Doctor { gen } => {
+                    if self.doctor_gen != gen {
+                        return follow_up;
+                    }
+                    match result {
+                        Ok(Response::TuiDoctor(report)) => {
+                            self.doctor = DoctorView::Loaded(report);
+                            self.doctor_show = true;
+                            self.report_scroll = 0;
+                        }
+                        Ok(_) => {
+                            self.doctor = DoctorView::Error("诊断返回了意外结果。".into());
+                        }
+                        Err(err) => {
+                            self.doctor = DoctorView::Error(err);
+                            self.doctor_show = true;
                         }
                     }
                 }
@@ -671,6 +1013,12 @@ impl App {
                                         .iter()
                                         .find(|pl| pl.name == package)
                                         .and_then(|pl| pl.version.clone())
+                                }),
+                                QueryKind::Tui => self.tui.as_ref().and_then(|t| {
+                                    t.current
+                                        .as_ref()
+                                        .map(|c| c.version.clone())
+                                        .or_else(|| t.profile_version.clone())
                                 }),
                             };
                             let latest = tags.get("latest").cloned();
@@ -753,6 +1101,10 @@ impl App {
                 self.plugin_query.version_input.push(ch);
                 self.sync_typed_version(QueryKind::Plugin);
             }
+            EditField::TuiVersion => {
+                self.tui_query.version_input.push(ch);
+                self.sync_typed_version(QueryKind::Tui);
+            }
             EditField::PluginPackage => {
                 self.plugin_name_input.push(ch);
                 self.reset_versions(QueryKind::Plugin);
@@ -770,6 +1122,10 @@ impl App {
             EditField::PluginVersion => {
                 self.plugin_query.version_input.pop();
                 self.sync_typed_version(QueryKind::Plugin);
+            }
+            EditField::TuiVersion => {
+                self.tui_query.version_input.pop();
+                self.sync_typed_version(QueryKind::Tui);
             }
             EditField::PluginPackage => {
                 self.plugin_name_input.pop();
@@ -789,6 +1145,10 @@ impl App {
             EditField::PluginVersion => {
                 self.plugin_query.version_input = value;
                 self.sync_typed_version(QueryKind::Plugin);
+            }
+            EditField::TuiVersion => {
+                self.tui_query.version_input = value;
+                self.sync_typed_version(QueryKind::Tui);
             }
             EditField::PluginPackage => {
                 self.plugin_name_input = value;
@@ -845,6 +1205,44 @@ impl App {
             return None;
         }
         self.start_mutation(Request::StopSafe, "正在停止安全模式…")
+    }
+
+    pub fn action_toggle_open_mode(&mut self) {
+        self.open_mode = self.open_mode.next();
+        self.set_notice(
+            format!("Web 打开方式已切换为：{}。", self.open_mode.label()),
+            NoticeKind::Info,
+        );
+    }
+
+    pub fn action_launch_tui(&mut self, safe: bool) -> Option<PendingWork> {
+        if !self.can_launch_tui() {
+            return None;
+        }
+        self.start_mutation(
+            Request::PrepareTuiLaunch { safe },
+            if safe {
+                "正在交接终端给 dsh-tui 安全模式（隔离 DSH_HOME）…"
+            } else {
+                "正在交接终端给 dsh-tui（前台运行）…"
+            },
+        )
+    }
+
+    pub fn action_run_doctor(&mut self) -> Option<PendingWork> {
+        if !self.can_run_doctor() {
+            return None;
+        }
+        self.doctor_gen += 1;
+        let gen = self.doctor_gen;
+        self.doctor = DoctorView::Loading;
+        self.doctor_show = true;
+        self.report_scroll = 0;
+        self.set_notice("正在运行 dsh-tui 诊断…", NoticeKind::Info);
+        Some(PendingWork {
+            kind: WorkKind::Doctor { gen },
+            request: Request::TuiDoctor,
+        })
     }
 
     pub fn action_switch_selected_core(&mut self) -> Option<PendingWork> {
@@ -905,6 +1303,112 @@ impl App {
         )
     }
 
+    pub fn action_switch_selected_tui(&mut self) -> Option<PendingWork> {
+        if self.busy {
+            return None;
+        }
+        let entry = self
+            .tui
+            .as_ref()
+            .and_then(|t| t.versions.get(self.managed_index))
+            .filter(|v| !v.current)
+            .cloned()?;
+        self.start_mutation(
+            Request::SwitchTui {
+                version: entry.version,
+                entry: Some(entry.entry),
+            },
+            "正在切换 dsh-tui 版本（profile 同步更新）…",
+        )
+    }
+
+    pub fn action_prompt_uninstall_selected_tui(&mut self) {
+        if self.busy {
+            return;
+        }
+        if let Some(entry) = self
+            .tui
+            .as_ref()
+            .and_then(|t| t.versions.get(self.managed_index))
+        {
+            if entry.can_uninstall && !entry.current {
+                self.input_mode = InputMode::ConfirmUninstallTui {
+                    version: entry.version.clone(),
+                    entry: entry.entry.clone(),
+                    uninstall_path: entry.uninstall_path.clone().unwrap_or_default(),
+                };
+            }
+        }
+    }
+
+    pub fn action_confirm_uninstall_tui(&mut self) -> Option<PendingWork> {
+        if let InputMode::ConfirmUninstallTui { version, entry, .. } = self.input_mode.clone() {
+            let msg = format!("正在卸载 dsh-tui {version}…");
+            self.start_mutation(Request::UninstallTui { version, entry }, &msg)
+        } else {
+            None
+        }
+    }
+
+    pub fn action_align_tui_to_profile(&mut self) -> Option<PendingWork> {
+        if !self.can_align_tui_to_profile() {
+            return None;
+        }
+        let version = self.tui.as_ref()?.profile_version.clone()?;
+        // 已对齐当前启动器时免操作；本机已有该托管版本时只切换软链接，
+        // 不走网络重装；其余情况才安装。
+        let already_aligned = self
+            .tui
+            .as_ref()
+            .and_then(|t| t.current.as_ref())
+            .map(|c| c.version == version)
+            .unwrap_or(false);
+        if already_aligned {
+            self.set_notice(
+                format!("已对齐：启动器与 profile 均为 dsh-tui {version}，无需操作。"),
+                NoticeKind::Info,
+            );
+            return None;
+        }
+        let local_entry = self.tui.as_ref().and_then(|t| {
+            t.versions
+                .iter()
+                .find(|v| v.version == version && !v.current)
+                .map(|v| v.entry.clone())
+        });
+        match local_entry {
+            Some(entry) => self.start_mutation(
+                Request::SwitchTui {
+                    version,
+                    entry: Some(entry),
+                },
+                "正在把全局启动器对齐到 profile 版本（切换到本机已有版本）…",
+            ),
+            None => self.start_mutation(
+                Request::InstallTui { version },
+                "正在把全局启动器对齐到 profile 版本…",
+            ),
+        }
+    }
+
+    pub fn action_align_tui_to_launcher(&mut self) -> Option<PendingWork> {
+        if !self.can_align_tui_to_launcher() {
+            return None;
+        }
+        self.start_mutation(Request::AlignTui, "正在把 profile 对齐到当前启动器版本…")
+    }
+
+    pub fn action_install_tui(&mut self) -> Option<PendingWork> {
+        if !self.can_install_tui() {
+            return None;
+        }
+        let version = self.tui_query.version_input.trim().to_string();
+        self.start_mutation(
+            Request::InstallTui { version },
+            "正在安装 dsh-tui：同步更新 profile 与全局启动器（dsh-tui / dst），可在操作日志查看进度。",
+        )
+    }
+
     pub fn action_cycle_profile(&mut self) {
         if self.busy {
             return;
@@ -927,6 +1431,10 @@ impl App {
         if self.busy {
             return None;
         }
+        if self.selected_plugin_protected() {
+            self.protected_notice();
+            return None;
+        }
         let plugin = self
             .current_profile()
             .and_then(|p| p.plugins.get(self.plugin_index))
@@ -938,8 +1446,19 @@ impl App {
         self.fetch_versions(QueryKind::Plugin)
     }
 
+    fn protected_notice(&mut self) {
+        self.set_notice(
+            "dsh-tui 是受保护组件：请前往页签 3 安装、对齐或卸载。",
+            NoticeKind::Info,
+        );
+    }
+
     pub fn action_toggle_selected_plugin(&mut self) -> Option<PendingWork> {
         if self.busy {
+            return None;
+        }
+        if self.selected_plugin_protected() {
+            self.protected_notice();
             return None;
         }
         let (profile, plugin) = self.current_profile().and_then(|p| {
@@ -959,6 +1478,10 @@ impl App {
 
     pub fn action_prompt_remove_selected_plugin(&mut self) {
         if self.busy {
+            return;
+        }
+        if self.selected_plugin_protected() {
+            self.protected_notice();
             return;
         }
         if let Some((profile, plugin)) = self.current_profile().and_then(|p| {
@@ -984,6 +1507,33 @@ impl App {
         }
     }
 
+    pub fn action_sync_selected_plugin(&mut self) -> Option<PendingWork> {
+        if self.busy {
+            return None;
+        }
+        if self.selected_plugin_protected() {
+            self.protected_notice();
+            return None;
+        }
+        let Some(to) = self.sync_target_profile() else {
+            self.set_notice(
+                "插件同步仅支持 web ↔ dsh-tui 两个前端 profile；请先用 [p] 切换。",
+                NoticeKind::Info,
+            );
+            return None;
+        };
+        let plugin = self.selected_plugin()?.clone();
+        let from = self.selected_profile.clone();
+        self.start_mutation(
+            Request::PluginSync {
+                from_profile: from,
+                to_profile: to.into(),
+                package: plugin.name,
+            },
+            "正在把插件同步到另一前端 profile…普通后端将保持停止。",
+        )
+    }
+
     pub fn action_toggle_selected_plugin_peers(&mut self) {
         if let Some((prof_name, plugin_name)) = self.current_profile().and_then(|p| {
             p.plugins
@@ -1007,6 +1557,52 @@ impl App {
             version: self.plugin_query.version_input.trim().to_string(),
         };
         self.start_mutation(req, "正在安装插件版本…普通后端将保持停止。")
+    }
+
+    pub fn action_prompt_shared(&mut self, action: SharedAction) {
+        if self.busy {
+            return;
+        }
+        let report = self.shared.as_ref();
+        match action {
+            SharedAction::Unify(_) => {}
+            SharedAction::MergeDrift | SharedAction::Split => {
+                if !report.map(|r| r.shared_exists).unwrap_or(false) {
+                    self.set_notice(
+                        "尚未整合共享配置；请先选择优先侧整合。",
+                        NoticeKind::Info,
+                    );
+                    return;
+                }
+            }
+        }
+        self.input_mode = InputMode::ConfirmShared { action };
+    }
+
+    pub fn action_confirm_shared(&mut self) -> Option<PendingWork> {
+        let InputMode::ConfirmShared { action } = self.input_mode.clone() else {
+            return None;
+        };
+        let (request, message) = match action {
+            SharedAction::Unify(priority) => {
+                self.shared_priority = priority;
+                (
+                    Request::UnifyProfileConfig { priority },
+                    "正在整合共享配置…普通后端会先停止。",
+                )
+            }
+            SharedAction::MergeDrift => (
+                Request::UnifyProfileConfig {
+                    priority: self.shared_priority,
+                },
+                "正在合并漂移项…普通后端会先停止。",
+            ),
+            SharedAction::Split => (
+                Request::SplitProfileConfig,
+                "正在拆回独立配置…",
+            ),
+        };
+        self.start_mutation(request, message)
     }
 
     pub fn handle_key(
@@ -1066,6 +1662,34 @@ impl App {
                 }
                 return work;
             }
+            InputMode::ConfirmUninstallTui { .. } => {
+                match code {
+                    KeyCode::Char('y' | 'Y') => {
+                        if let Some(w) = self.action_confirm_uninstall_tui() {
+                            work.push(w);
+                        }
+                    }
+                    KeyCode::Char('n' | 'N') | KeyCode::Esc => {
+                        self.input_mode = InputMode::Normal;
+                    }
+                    _ => {}
+                }
+                return work;
+            }
+            InputMode::ConfirmShared { .. } => {
+                match code {
+                    KeyCode::Char('y' | 'Y') => {
+                        if let Some(w) = self.action_confirm_shared() {
+                            work.push(w);
+                        }
+                    }
+                    KeyCode::Char('n' | 'N') | KeyCode::Esc => {
+                        self.input_mode = InputMode::Normal;
+                    }
+                    _ => {}
+                }
+                return work;
+            }
             InputMode::Normal => {}
         }
 
@@ -1076,16 +1700,16 @@ impl App {
             }
             KeyCode::Char('1') => self.switch_tab(Tab::Launch),
             KeyCode::Char('2') => self.switch_tab(Tab::Kernel),
-            KeyCode::Char('3') => self.switch_tab(Tab::Plugins),
-            KeyCode::Char('4') => self.switch_tab(Tab::Logs),
+            KeyCode::Char('3') => self.switch_tab(Tab::Tui),
+            KeyCode::Char('4') => self.switch_tab(Tab::Plugins),
+            KeyCode::Char('5') => self.switch_tab(Tab::Logs),
             KeyCode::Char('R') | KeyCode::F(5) => {
-                if let Some(w) = self.request_refresh(false) {
-                    work.push(w);
-                }
+                work.extend(self.request_refresh(false));
             }
             _ => match self.tab {
                 Tab::Launch => self.handle_launch_key(code, &mut work),
                 Tab::Kernel => self.handle_kernel_key(code, &mut work),
+                Tab::Tui => self.handle_tui_key(code, &mut work),
                 Tab::Plugins => self.handle_plugins_key(code, &mut work),
                 Tab::Logs => self.handle_logs_key(code),
             },
@@ -1116,6 +1740,23 @@ impl App {
                     work.push(w);
                 }
             }
+            KeyCode::Char('m') => self.action_toggle_open_mode(),
+            KeyCode::Char('t') => {
+                if let Some(w) = self.action_launch_tui(false) {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('u') => {
+                if let Some(w) = self.action_launch_tui(true) {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('D') => {
+                if let Some(w) = self.action_run_doctor() {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('j') => self.switch_tab(Tab::Tui),
             KeyCode::Char('g') => self.switch_tab(Tab::Kernel),
             _ => {}
         }
@@ -1172,6 +1813,74 @@ impl App {
         }
     }
 
+    fn handle_tui_key(&mut self, code: crossterm::event::KeyCode, work: &mut Vec<PendingWork>) {
+        use crossterm::event::KeyCode;
+        match code {
+            KeyCode::Tab => {
+                self.tui_focus = match self.tui_focus {
+                    TuiFocus::Managed => TuiFocus::Versions,
+                    TuiFocus::Versions => TuiFocus::Report,
+                    TuiFocus::Report => TuiFocus::Managed,
+                };
+            }
+            KeyCode::Char('e') if !self.busy => {
+                self.input_mode = InputMode::Editing(EditField::TuiVersion);
+            }
+            KeyCode::Char('f') => {
+                if let Some(w) = self.fetch_versions(QueryKind::Tui) {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('v') => {
+                if let Some(w) = self.load_details(QueryKind::Tui) {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('i') => {
+                if let Some(w) = self.action_install_tui() {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('a') => {
+                if let Some(w) = self.action_align_tui_to_profile() {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('A') => {
+                if let Some(w) = self.action_align_tui_to_launcher() {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('D') => {
+                if let Some(w) = self.action_run_doctor() {
+                    work.push(w);
+                }
+            }
+            KeyCode::Char('d') => self.action_prompt_uninstall_selected_tui(),
+            KeyCode::Up => self.scroll_tui_focus(-1, work),
+            KeyCode::Down => self.scroll_tui_focus(1, work),
+            KeyCode::Enter => match self.tui_focus {
+                TuiFocus::Managed => {
+                    if let Some(w) = self.action_switch_selected_tui() {
+                        work.push(w);
+                    }
+                }
+                TuiFocus::Versions => {
+                    if let Some(w) = self.load_details(QueryKind::Tui) {
+                        work.push(w);
+                    }
+                }
+                TuiFocus::Report => {
+                    if matches!(self.doctor, DoctorView::Loaded(_)) {
+                        self.doctor_show = !self.doctor_show;
+                        self.report_scroll = 0;
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
     fn scroll_kernel_focus(&mut self, delta: isize, work: &mut Vec<PendingWork>) {
         match self.kernel_focus {
             KernelFocus::Cores => self.step_core_index(delta),
@@ -1180,10 +1889,25 @@ impl App {
         }
     }
 
+    fn scroll_tui_focus(&mut self, delta: isize, work: &mut Vec<PendingWork>) {
+        match self.tui_focus {
+            TuiFocus::Managed => self.step_managed_index(delta),
+            TuiFocus::Versions => self.step_version_index(QueryKind::Tui, delta, work),
+            TuiFocus::Report => self.scroll_report(delta),
+        }
+    }
+
     fn step_core_index(&mut self, delta: isize) {
         let len = self.state.as_ref().map(|s| s.cores.len()).unwrap_or(0);
         if len > 0 {
             self.core_index = step_index(self.core_index, len, delta);
+        }
+    }
+
+    fn step_managed_index(&mut self, delta: isize) {
+        let len = self.tui.as_ref().map(|t| t.versions.len()).unwrap_or(0);
+        if len > 0 {
+            self.managed_index = step_index(self.managed_index, len, delta);
         }
     }
 
@@ -1232,6 +1956,21 @@ impl App {
         }
     }
 
+    fn scroll_report(&mut self, delta: isize) {
+        if self.doctor_show && matches!(self.doctor, DoctorView::Loaded(_)) {
+            if delta < 0 {
+                self.report_scroll = self.report_scroll.saturating_sub(delta.unsigned_abs() as u16);
+            } else {
+                self.report_scroll = self
+                    .report_scroll
+                    .saturating_add(delta as u16)
+                    .min(self.report_max_scroll);
+            }
+        } else {
+            self.scroll_compat_lines(QueryKind::Tui, delta);
+        }
+    }
+
     fn toggle_compat_item(&mut self, kind: QueryKind) {
         let cursor = self.query(kind).compat_cursor;
         let q = self.query_mut(kind);
@@ -1258,9 +1997,10 @@ impl App {
         match code {
             KeyCode::Tab => {
                 self.plugin_focus = match self.plugin_focus {
+                    PluginFocus::Shared => PluginFocus::Installed,
                     PluginFocus::Installed => PluginFocus::Versions,
                     PluginFocus::Versions => PluginFocus::Compat,
-                    PluginFocus::Compat => PluginFocus::Installed,
+                    PluginFocus::Compat => PluginFocus::Shared,
                 };
             }
             KeyCode::Char('p') => self.action_cycle_profile(),
@@ -1285,9 +2025,23 @@ impl App {
                     work.push(w);
                 }
             }
+            KeyCode::Char('W') => self.action_prompt_shared(SharedAction::Unify(
+                ProfileConfigPriority::WebFirst,
+            )),
+            KeyCode::Char('T') => self.action_prompt_shared(SharedAction::Unify(
+                ProfileConfigPriority::TuiFirst,
+            )),
+            KeyCode::Char('M') => self.action_prompt_shared(SharedAction::MergeDrift),
+            KeyCode::Char('U') => self.action_prompt_shared(SharedAction::Split),
+            KeyCode::Char('S') => {
+                if let Some(w) = self.action_sync_selected_plugin() {
+                    work.push(w);
+                }
+            }
             KeyCode::Up => self.scroll_plugin_focus(-1, work),
             KeyCode::Down => self.scroll_plugin_focus(1, work),
             KeyCode::Char(' ') => match self.plugin_focus {
+                PluginFocus::Shared => self.shared_expanded = !self.shared_expanded,
                 PluginFocus::Installed => self.action_toggle_selected_plugin_peers(),
                 PluginFocus::Compat => {
                     self.plugin_query.show_other_peers = !self.plugin_query.show_other_peers;
@@ -1301,6 +2055,7 @@ impl App {
             }
             KeyCode::Char('r') => self.action_prompt_remove_selected_plugin(),
             KeyCode::Char('c') | KeyCode::Enter => match self.plugin_focus {
+                PluginFocus::Shared => self.shared_expanded = !self.shared_expanded,
                 PluginFocus::Installed => {
                     if let Some(w) = self.action_view_switch_selected_plugin() {
                         work.push(w);
@@ -1321,6 +2076,7 @@ impl App {
 
     fn scroll_plugin_focus(&mut self, delta: isize, work: &mut Vec<PendingWork>) {
         match self.plugin_focus {
+            PluginFocus::Shared => {}
             PluginFocus::Installed => self.step_plugin_index(delta),
             PluginFocus::Versions => self.step_version_index(QueryKind::Plugin, delta, work),
             PluginFocus::Compat => self.scroll_compat_lines(QueryKind::Plugin, delta),
@@ -1385,10 +2141,8 @@ impl App {
             return work;
         };
 
-        if matches!(
-            self.input_mode,
-            InputMode::ConfirmUninstallCore { .. } | InputMode::ConfirmRemovePlugin { .. }
-        ) {
+        // 模态遮罩：确认模态打开时只响应模态内按钮。
+        if self.input_mode.is_modal() {
             match action {
                 ClickAction::ConfirmUninstall => {
                     if let Some(w) = self.action_confirm_uninstall() {
@@ -1397,6 +2151,16 @@ impl App {
                 }
                 ClickAction::ConfirmRemovePlugin => {
                     if let Some(w) = self.action_confirm_remove_plugin() {
+                        work.push(w);
+                    }
+                }
+                ClickAction::ConfirmUninstallTui => {
+                    if let Some(w) = self.action_confirm_uninstall_tui() {
+                        work.push(w);
+                    }
+                }
+                ClickAction::ConfirmShared => {
+                    if let Some(w) = self.action_confirm_shared() {
                         work.push(w);
                     }
                 }
@@ -1422,9 +2186,7 @@ impl App {
         match action {
             ClickAction::SwitchTab(tab) => self.switch_tab(tab),
             ClickAction::Refresh => {
-                if let Some(w) = self.request_refresh(false) {
-                    work.push(w);
-                }
+                work.extend(self.request_refresh(false));
             }
             ClickAction::Quit => self.should_quit = true,
             ClickAction::OpenNormal => {
@@ -1447,7 +2209,24 @@ impl App {
                     work.push(w);
                 }
             }
+            ClickAction::ToggleOpenMode => self.action_toggle_open_mode(),
+            ClickAction::LaunchTui => {
+                if let Some(w) = self.action_launch_tui(false) {
+                    work.push(w);
+                }
+            }
+            ClickAction::LaunchTuiSafe => {
+                if let Some(w) = self.action_launch_tui(true) {
+                    work.push(w);
+                }
+            }
+            ClickAction::RunDoctor => {
+                if let Some(w) = self.action_run_doctor() {
+                    work.push(w);
+                }
+            }
             ClickAction::GoKernel => self.switch_tab(Tab::Kernel),
+            ClickAction::GoTui => self.switch_tab(Tab::Tui),
             ClickAction::FocusKernel(focus) => self.kernel_focus = focus,
             ClickAction::SelectCore(idx) => {
                 self.kernel_focus = KernelFocus::Cores;
@@ -1463,6 +2242,37 @@ impl App {
             }
             ClickAction::PromptUninstallSelectedCore => {
                 self.action_prompt_uninstall_selected_core();
+            }
+            ClickAction::FocusTui(focus) => self.tui_focus = focus,
+            ClickAction::SelectManagedTui(idx) => {
+                self.tui_focus = TuiFocus::Managed;
+                let len = self.tui.as_ref().map(|t| t.versions.len()).unwrap_or(0);
+                if idx < len {
+                    self.managed_index = idx;
+                }
+            }
+            ClickAction::SwitchSelectedTui => {
+                if let Some(w) = self.action_switch_selected_tui() {
+                    work.push(w);
+                }
+            }
+            ClickAction::PromptUninstallSelectedTui => {
+                self.action_prompt_uninstall_selected_tui();
+            }
+            ClickAction::AlignTuiToProfile => {
+                if let Some(w) = self.action_align_tui_to_profile() {
+                    work.push(w);
+                }
+            }
+            ClickAction::AlignTuiToLauncher => {
+                if let Some(w) = self.action_align_tui_to_launcher() {
+                    work.push(w);
+                }
+            }
+            ClickAction::InstallTui => {
+                if let Some(w) = self.action_install_tui() {
+                    work.push(w);
+                }
             }
             ClickAction::FocusPlugin(focus) => self.plugin_focus = focus,
             ClickAction::CycleProfile => self.action_cycle_profile(),
@@ -1489,6 +2299,27 @@ impl App {
             ClickAction::ToggleSelectedPluginPeers => {
                 self.action_toggle_selected_plugin_peers();
             }
+            ClickAction::SyncSelectedPlugin => {
+                if let Some(w) = self.action_sync_selected_plugin() {
+                    work.push(w);
+                }
+            }
+            ClickAction::SharedUnifyWeb => {
+                self.action_prompt_shared(SharedAction::Unify(ProfileConfigPriority::WebFirst));
+            }
+            ClickAction::SharedUnifyTui => {
+                self.action_prompt_shared(SharedAction::Unify(ProfileConfigPriority::TuiFirst));
+            }
+            ClickAction::SharedMerge => {
+                self.action_prompt_shared(SharedAction::MergeDrift);
+            }
+            ClickAction::SharedSplit => {
+                self.action_prompt_shared(SharedAction::Split);
+            }
+            ClickAction::ToggleSharedDiff => {
+                self.plugin_focus = PluginFocus::Shared;
+                self.shared_expanded = !self.shared_expanded;
+            }
             ClickAction::FetchVersions(kind) => {
                 if let Some(w) = self.fetch_versions(kind) {
                     work.push(w);
@@ -1513,6 +2344,7 @@ impl App {
                 match kind {
                     QueryKind::Core => self.kernel_focus = KernelFocus::Versions,
                     QueryKind::Plugin => self.plugin_focus = PluginFocus::Versions,
+                    QueryKind::Tui => self.tui_focus = TuiFocus::Versions,
                 }
                 if !self.busy {
                     if let Some(w) = self.select_published_version(kind, idx) {
@@ -1529,6 +2361,7 @@ impl App {
                 match kind {
                     QueryKind::Core => self.kernel_focus = KernelFocus::Compat,
                     QueryKind::Plugin => self.plugin_focus = PluginFocus::Compat,
+                    QueryKind::Tui => self.tui_focus = TuiFocus::Report,
                 }
                 let q = self.query_mut(kind);
                 q.show_other_peers = !q.show_other_peers;
@@ -1536,6 +2369,8 @@ impl App {
             ClickAction::EditField(_)
             | ClickAction::ConfirmUninstall
             | ClickAction::ConfirmRemovePlugin
+            | ClickAction::ConfirmUninstallTui
+            | ClickAction::ConfirmShared
             | ClickAction::CancelModal => {}
         }
         work
@@ -1549,10 +2384,7 @@ impl App {
         hit_map: &HitMap,
     ) -> Vec<PendingWork> {
         let mut work = Vec::new();
-        if matches!(
-            self.input_mode,
-            InputMode::ConfirmUninstallCore { .. } | InputMode::ConfirmRemovePlugin { .. }
-        ) {
+        if self.input_mode.is_modal() {
             return work;
         }
 
@@ -1565,6 +2397,13 @@ impl App {
                     }
                 }
                 ScrollTarget::CoreCompat => self.scroll_compat_lines(QueryKind::Core, delta * 2),
+                ScrollTarget::TuiManaged => self.step_managed_index(delta),
+                ScrollTarget::TuiVersions => {
+                    if !self.busy {
+                        self.step_version_index(QueryKind::Tui, delta, &mut work);
+                    }
+                }
+                ScrollTarget::TuiReport => self.scroll_report(delta * 2),
                 ScrollTarget::InstalledPlugins => self.step_plugin_index(delta),
                 ScrollTarget::PluginVersions => {
                     if !self.busy {
@@ -1580,6 +2419,7 @@ impl App {
         match self.tab {
             Tab::Launch => {}
             Tab::Kernel => self.scroll_kernel_focus(delta, &mut work),
+            Tab::Tui => self.scroll_tui_focus(delta, &mut work),
             Tab::Plugins => self.scroll_plugin_focus(delta, &mut work),
             Tab::Logs => self.scroll_logs(delta * 3),
         }
@@ -1605,5 +2445,24 @@ pub fn status_label(status: RangeStatus) -> &'static str {
         RangeStatus::Invalid => "声明无效",
         RangeStatus::Unknown => "未核验",
         RangeStatus::Undeclared => "未声明内核范围",
+    }
+}
+
+pub fn alignment_label(alignment: TuiAlignment) -> &'static str {
+    match alignment {
+        TuiAlignment::Aligned => "已对齐",
+        TuiAlignment::Misaligned => "未对齐",
+        TuiAlignment::NotInstalled => "未安装",
+        TuiAlignment::ProfileMissing => "缺少 profile",
+        TuiAlignment::Unknown => "对齐未知",
+    }
+}
+
+pub fn shared_status_label(status: SharedConfigStatus) -> &'static str {
+    match status {
+        SharedConfigStatus::Unified => "已整合",
+        SharedConfigStatus::UnifiedWithDrift => "检测到漂移",
+        SharedConfigStatus::Separate => "未整合",
+        SharedConfigStatus::Empty => "空配置",
     }
 }

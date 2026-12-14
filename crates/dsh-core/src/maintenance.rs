@@ -7,6 +7,8 @@ use crate::process::{
     FileLock, RealCommandRunner, RunError,
 };
 use crate::semver_npm::{check_ranges, compatibility, RangeKind, RangeRow, RangeStatus};
+use crate::dsh_tui::{TuiCompatInfo, TUI_PACKAGE};
+use crate::profile_config::ProfileConfigPriority;
 use crate::validation::{
     exact_version, package_name, profile_name, redact, systemd_unit_name, CORE, OFFICIAL,
 };
@@ -42,6 +44,13 @@ pub struct Config {
     pub log_glob: Option<String>,
     #[serde(default)]
     pub webview_exe: Option<String>,
+    #[serde(default)]
+    pub tui_executable: Option<String>,
+    /// Default Web frontend open mode (`browser` | `webview` | `auto`)
+    /// from backend.json; CLI `--open-mode` overrides it, and the
+    /// fallback when neither is set is `browser`.
+    #[serde(default)]
+    pub web_open_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +98,38 @@ pub enum Request {
         profile: String,
         package: String,
         enabled: bool,
+    },
+    TuiInventory,
+    InstallTui {
+        version: String,
+    },
+    SwitchTui {
+        version: String,
+        #[serde(default)]
+        entry: Option<String>,
+    },
+    AlignTui,
+    UninstallTui {
+        version: String,
+        entry: String,
+    },
+    TuiDoctor,
+    PrepareTuiLaunch {
+        #[serde(default)]
+        safe: bool,
+    },
+    SharedConfigStatus,
+    #[serde(rename_all = "camelCase")]
+    UnifyProfileConfig {
+        #[serde(default)]
+        priority: ProfileConfigPriority,
+    },
+    SplitProfileConfig,
+    #[serde(rename_all = "camelCase")]
+    PluginSync {
+        from_profile: String,
+        to_profile: String,
+        package: String,
     },
 }
 
@@ -199,6 +240,8 @@ pub struct VersionInfo {
     pub profile_errors: Vec<ProfileError>,
     pub is_bundle: bool,
     pub deprecated: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tui_compat: Option<TuiCompatInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +268,10 @@ pub enum Response {
     VersionInfo(VersionInfo),
     Open(OpenResult),
     Message(ActionMessage),
+    TuiInventory(crate::dsh_tui::TuiInventory),
+    TuiDoctor(crate::dsh_tui::TuiDoctorReport),
+    TuiLaunch(crate::dsh_tui::TuiLaunchPlan),
+    SharedConfig(crate::profile_config::SharedConfigStatusReport),
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -511,7 +558,7 @@ fn last_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
-fn build_temp_dir(prefix: &str, parent: &Path) -> Result<PathBuf, String> {
+pub(crate) fn build_temp_dir(prefix: &str, parent: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(parent).map_err(|e| format!("无法创建目录 {}：{e}", parent.display()))?;
     for _ in 0..8 {
         let candidate = parent.join(format!("{prefix}{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
@@ -527,17 +574,17 @@ fn build_temp_dir(prefix: &str, parent: &Path) -> Result<PathBuf, String> {
     Err("创建临时目录失败。".into())
 }
 
-struct TempDirGuard {
+pub(crate) struct TempDirGuard {
     path: PathBuf,
     armed: bool,
 }
 
 impl TempDirGuard {
-    fn new(path: PathBuf) -> Self {
+    pub(crate) fn new(path: PathBuf) -> Self {
         Self { path, armed: true }
     }
 
-    fn disarm(&mut self) {
+    pub(crate) fn disarm(&mut self) {
         self.armed = false;
     }
 }
@@ -1313,6 +1360,11 @@ impl<H: HostOps> Maintenance<H> {
             .collect();
 
         let is_bundle = has_dsh_bundle(&data);
+        let tui_compat = if name == CORE {
+            self.tui_compat_for(&version)
+        } else {
+            None
+        };
 
         Ok(VersionInfo {
             package: name,
@@ -1335,6 +1387,7 @@ impl<H: HostOps> Maintenance<H> {
                 .get("deprecated")
                 .and_then(Value::as_str)
                 .map(str::to_string),
+            tui_compat,
         })
     }
 
@@ -1636,11 +1689,28 @@ impl<H: HostOps> Maintenance<H> {
         }
     }
 
+    fn set_manifest_dependency(manifest: &mut Value, name: &str, spec: &str) {
+        if !manifest.is_object() {
+            *manifest = Value::Object(Map::new());
+        }
+        let obj = manifest.as_object_mut().expect("object");
+        let deps = obj
+            .entry("dependencies")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !deps.is_object() {
+            *deps = Value::Object(Map::new());
+        }
+        deps.as_object_mut()
+            .expect("object")
+            .insert(name.to_string(), Value::String(spec.to_string()));
+    }
+
     pub fn normalize_core(&self, stage: &Path, version: &str) -> Result<(), String> {
         let mut manifest: Value = read_json(&stage.join("package.json"))?;
         let mut pins = Map::new();
         pins.insert(CORE.into(), Value::String(version.to_string()));
         let mut exact_peers: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut peer_ranges: HashMap<String, HashSet<String>> = HashMap::new();
         let modules = stage.join("node_modules");
 
         let mut manifests = Vec::new();
@@ -1663,12 +1733,24 @@ impl<H: HostOps> Maintenance<H> {
                         }
                     }
                 }
+                let meta = data.get("peerDependenciesMeta").and_then(Value::as_object);
                 if let Some(peers) = data.get("peerDependencies").and_then(Value::as_object) {
                     for (peer, spec_val) in peers {
                         if peer.starts_with("@deepseek-ai/") {
                             if let Some(spec) = spec_val.as_str() {
                                 if exact_version(spec).is_ok() {
                                     exact_peers
+                                        .entry(peer.clone())
+                                        .or_default()
+                                        .insert(spec.to_string());
+                                }
+                                let optional = meta
+                                    .and_then(|m| m.get(peer))
+                                    .and_then(|v| v.get("optional"))
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                                if !optional {
+                                    peer_ranges
                                         .entry(peer.clone())
                                         .or_default()
                                         .insert(spec.to_string());
@@ -1692,6 +1774,20 @@ impl<H: HostOps> Maintenance<H> {
             }
         }
 
+        for (name, values) in peer_ranges {
+            if modules.join(&name).is_dir() {
+                continue;
+            }
+            if name == CORE || name.starts_with("@deepseek-ai/dsh-") {
+                Self::set_manifest_dependency(&mut manifest, &name, version);
+            } else if values.len() == 1 {
+                let only = values.into_iter().next().expect("single range");
+                Self::set_manifest_dependency(&mut manifest, &name, &only);
+            } else {
+                return Err(format!("内核依赖对 {name} 有冲突的版本要求，未切换当前内核。"));
+            }
+        }
+
         if let Some(obj) = manifest.as_object_mut() {
             obj.insert("overrides".into(), Value::Object(pins));
         }
@@ -1701,7 +1797,7 @@ impl<H: HostOps> Maintenance<H> {
         let stage_str = stage.to_string_lossy().into_owned();
         let common = [
             "--prefix".to_string(),
-            stage_str,
+            stage_str.clone(),
             "--legacy-peer-deps".to_string(),
             "--no-audit".to_string(),
             "--no-fund".to_string(),
@@ -1710,9 +1806,32 @@ impl<H: HostOps> Maintenance<H> {
         install_cmd.extend(common.iter().cloned());
         self.run_core_npm(&install_cmd, None)?;
 
-        let mut dedupe_cmd = vec![npm, "dedupe".into()];
+        let mut dedupe_cmd = vec![npm.clone(), "dedupe".into()];
         dedupe_cmd.extend(common);
         self.run_core_npm(&dedupe_cmd, None)?;
+
+        // npm >= 11 blocks install scripts unless approved; best-effort so
+        // older npm without the subcommand never blocks the switch.
+        let approve = self.run_streaming(
+            &npm,
+            &[
+                "install-scripts".into(),
+                "approve".into(),
+                "--all".into(),
+                "--prefix".into(),
+                stage_str.clone(),
+            ],
+            None,
+            Duration::from_secs(120),
+        );
+        if approve.is_ok() {
+            let _ = self.run_streaming(
+                &npm,
+                &["rebuild".into(), "--prefix".into(), stage_str],
+                None,
+                Duration::from_secs(600),
+            );
+        }
 
         let mut post_manifests = Vec::new();
         Self::walk_package_manifests(&modules, &mut post_manifests);
@@ -1887,7 +2006,7 @@ impl<H: HostOps> Maintenance<H> {
         Err("本机没有该版本，请先安装。".into())
     }
 
-    fn check_no_redirects(paths: &[PathBuf], err_msg: &str) -> Result<(), String> {
+    pub(crate) fn check_no_redirects(paths: &[PathBuf], err_msg: &str) -> Result<(), String> {
         for path in paths {
             let is_sym = fs::symlink_metadata(path)
                 .map(|m| m.file_type().is_symlink())
@@ -2172,6 +2291,12 @@ impl<H: HostOps> Maintenance<H> {
         };
 
         let name = package_name(pkg_str)?;
+        if name == TUI_PACKAGE {
+            return Err(
+                "dsh-tui 由专用管理引擎管理，请通过 dsh-tui 安装、切换或卸载操作处理，不能在此删除或停用。"
+                    .into(),
+            );
+        }
         if name == CORE || name.starts_with("@deepseek-ai/dsh-") {
             return Err("官方内核组件随内核统一管理，不能在此删除或覆盖。".into());
         }
@@ -2318,6 +2443,11 @@ impl<H: HostOps> Maintenance<H> {
                     .version_info(package, version)
                     .map(Response::VersionInfo)
             }
+            Request::TuiInventory => return Ok(Response::TuiInventory(self.tui_inventory())),
+            Request::TuiDoctor => return Ok(Response::TuiDoctor(self.tui_doctor())),
+            Request::SharedConfigStatus => {
+                return self.shared_config_status().map(Response::SharedConfig)
+            }
             _ => {}
         }
 
@@ -2349,7 +2479,38 @@ impl<H: HostOps> Maintenance<H> {
             Request::PluginInstall { .. }
             | Request::PluginRemove { .. }
             | Request::PluginToggle { .. } => self.plugin_action(&request).map(Response::Message),
-            Request::Status | Request::Versions { .. } | Request::VersionInfo { .. } => {
+            Request::InstallTui { version } => {
+                self.install_tui(version).map(Response::Message)
+            }
+            Request::SwitchTui { version, entry } => self
+                .switch_tui(version, entry.as_deref())
+                .map(Response::Message),
+            Request::AlignTui => self.align_tui().map(Response::Message),
+            Request::UninstallTui { version, entry } => self
+                .uninstall_tui(version, entry)
+                .map(Response::Message),
+            Request::PrepareTuiLaunch { safe } => {
+                self.prepare_tui_launch(*safe).map(Response::TuiLaunch)
+            }
+            Request::UnifyProfileConfig { priority } => self
+                .unify_profile_config(*priority)
+                .map(Response::Message),
+            Request::SplitProfileConfig => {
+                self.split_profile_config().map(Response::Message)
+            }
+            Request::PluginSync {
+                from_profile,
+                to_profile,
+                package,
+            } => self
+                .plugin_sync(from_profile, to_profile, package)
+                .map(Response::Message),
+            Request::Status
+            | Request::Versions { .. }
+            | Request::VersionInfo { .. }
+            | Request::TuiInventory
+            | Request::TuiDoctor
+            | Request::SharedConfigStatus => {
                 unreachable!()
             }
         }
@@ -2366,7 +2527,7 @@ impl StartsWithDsh for str {
     }
 }
 
-fn has_dsh_bundle(pkg: &Value) -> bool {
+pub(crate) fn has_dsh_bundle(pkg: &Value) -> bool {
     pkg.get("dsh")
         .and_then(|d| d.get("bundle"))
         .map(|b| match b {
@@ -2379,7 +2540,7 @@ fn has_dsh_bundle(pkg: &Value) -> bool {
         .unwrap_or(false)
 }
 
-fn ensure_bundles_array(data: &mut Value) -> &mut Vec<Value> {
+pub(crate) fn ensure_bundles_array(data: &mut Value) -> &mut Vec<Value> {
     if !data.is_object() {
         *data = Value::Object(Map::new());
     }

@@ -1,3 +1,10 @@
+//! dshm — DeepSeek Harness 纯 Rust 终端管理界面（Web + TUI 组合前端）。
+//!
+//! 运行循环负责：渲染 / 输入、维护工作线程分发、Web 前端打开策略
+//! （browser / webview / auto），以及 `Response::TuiLaunch(plan)` 的
+//! TTY 前台交接：完整恢复终端 → 继承 stdio 前台运行 dsh-tui → 重新进入
+//! dshm 终端状态 + terminal.clear() + 一次静默刷新 + 状态栏反馈退出码。
+
 use crossterm::event::{
     self, Event, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
@@ -5,14 +12,15 @@ use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 use crossterm::{execute, Command};
-use dsh_core::{find_project_root, load_config, Config, RealMaintenance, Response};
+use dsh_core::{find_project_root, load_config, ActionMessage, Config, RealMaintenance, Response};
 use dsh_manager::app::{App, HitMap, PendingWork, WorkEvent, WorkKind};
+use dsh_manager::cli::{help_text, parse_args, resolve_open_mode, CliArgs};
+use dsh_manager::frontend::{run_tui_foreground, spec_from_plan, FrontendController};
 use dsh_manager::ui::draw;
-use dsh_manager::webview::{
-    apply_window_side_effects, ProcessWebViewController, WebViewController, WebViewMode,
-};
+use dsh_manager::webview::{apply_window_side_effects, WebViewMode};
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
+use std::cell::Cell;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -49,76 +57,66 @@ impl Command for DisableClickScrollMouse {
     }
 }
 
-struct CliArgs {
-    startup_mode: Option<String>,
-    config_path: Option<PathBuf>,
-    webview_exe: Option<PathBuf>,
-    show_help: bool,
-    show_version: bool,
+/// 终端状态守卫：进入 /  suspend（交接给 dsh-tui）/ resume / Drop 兜底。
+/// 使用 Cell 以便交接闭包共享借用；所有恢复动作幂等。
+struct TerminalGuard {
+    active: Cell<bool>,
 }
-
-fn parse_args() -> Result<CliArgs, String> {
-    let mut args = std::env::args().skip(1);
-    let mut cli = CliArgs {
-        startup_mode: None,
-        config_path: None,
-        webview_exe: None,
-        show_help: false,
-        show_version: false,
-    };
-
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "-h" | "--help" => cli.show_help = true,
-            "-V" | "--version" => cli.show_version = true,
-            "--normal" => cli.startup_mode = Some("normal".into()),
-            "--safe" => cli.startup_mode = Some("safe".into()),
-            "--manage" => cli.startup_mode = Some("manage".into()),
-            "--config" => {
-                let path = args.next().ok_or("缺少 --config 文件路径。")?;
-                cli.config_path = Some(PathBuf::from(path));
-            }
-            "--webview-exe" => {
-                let path = args.next().ok_or("缺少 --webview-exe 文件路径。")?;
-                cli.webview_exe = Some(PathBuf::from(path));
-            }
-            other => return Err(format!("未知参数：{other}（使用 --help 查看帮助）")),
-        }
-    }
-    Ok(cli)
-}
-
-fn print_help() {
-    println!(
-        "dshm {} - DeepSeek Harness 原生终端管理界面\n\n\
-用法:\n  dshm [选项]\n\n\
-选项:\n  --manage               仅打开管理界面（默认）\n  --normal               打开管理界面并连接普通模式 WebUI\n  --safe                 打开管理界面并启动安全模式 WebUI\n  --config <路径>        指定 backend.json 配置文件\n  --webview-exe <路径>   指定 dsh-webview(.exe) 窗口程序路径\n  -h, --help             显示此帮助信息\n  -V, --version          显示版本号",
-        env!("CARGO_PKG_VERSION")
-    );
-}
-
-struct TerminalGuard;
 
 impl TerminalGuard {
     fn enter() -> io::Result<Self> {
         enable_raw_mode()?;
         execute!(io::stdout(), EnterAlternateScreen, EnableClickScrollMouse)?;
-        Ok(Self)
+        Ok(Self {
+            active: Cell::new(true),
+        })
+    }
+
+    /// 完整恢复终端：关闭鼠标上报 → 离开 alternate screen → 关闭 raw mode。
+    /// 两步都尝试执行；只有都成功才标记为不活跃，否则 Drop 会重试恢复，
+    /// 不会出现标记已恢复但终端仍处于 raw mode 的状态。
+    fn suspend(&self) -> io::Result<()> {
+        if !self.active.get() {
+            return Ok(());
+        }
+        let screen = execute!(io::stdout(), DisableClickScrollMouse, LeaveAlternateScreen);
+        let raw = disable_raw_mode();
+        if screen.is_ok() && raw.is_ok() {
+            self.active.set(false);
+        }
+        screen.and(raw)
+    }
+
+    /// 重新进入 dshm 终端状态。
+    /// raw mode 一旦启用就标记为活跃，保证失败路径下 Drop 能关掉它。
+    fn resume(&self) -> io::Result<()> {
+        if self.active.get() {
+            return Ok(());
+        }
+        let raw = enable_raw_mode();
+        let screen = execute!(io::stdout(), EnterAlternateScreen, EnableClickScrollMouse);
+        if raw.is_ok() {
+            self.active.set(true);
+        }
+        raw.and(screen)
     }
 }
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableClickScrollMouse);
+        if self.active.get() {
+            let _ = execute!(io::stdout(), DisableClickScrollMouse, LeaveAlternateScreen);
+            let _ = disable_raw_mode();
+        }
     }
 }
 
 fn install_panic_hook() {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // 幂等恢复：即使交接期间 panic 也保证终端可用。
+        let _ = execute!(io::stdout(), DisableClickScrollMouse, LeaveAlternateScreen);
         let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableClickScrollMouse);
         prev(info);
     }));
 }
@@ -148,16 +146,22 @@ fn run_app(
     cli: CliArgs,
 ) -> Result<(), String> {
     install_panic_hook();
-    let _guard = TerminalGuard::enter().map_err(|e| format!("初始化终端界面失败：{e}"))?;
+    let guard = TerminalGuard::enter().map_err(|e| format!("初始化终端界面失败：{e}"))?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend).map_err(|e| format!("创建 TUI 渲染器失败：{e}"))?;
-    let mut webview =
-        ProcessWebViewController::new(cli.webview_exe, config.webview_exe, project_root);
+    let mut frontend = FrontendController::new(
+        cli.open_mode,
+        cli.webview_exe,
+        config.webview_exe,
+        project_root,
+    );
 
     let (tx, rx) = mpsc::channel::<WorkEvent>();
     let mut app = App::new(cli.startup_mode);
-    if let Some(work) = app.request_initial_refresh() {
-        spawn_work(maintenance.clone(), tx.clone(), vec![work]);
+    app.open_mode = cli.open_mode;
+    let initial = app.request_initial_refresh();
+    if !initial.is_empty() {
+        spawn_work(maintenance.clone(), tx.clone(), initial);
     }
 
     let mut last_busy_refresh = Instant::now();
@@ -170,13 +174,14 @@ fn run_app(
             })
             .map_err(|e| format!("绘制界面失败：{e}"))?;
 
-        while let Ok(mut ev) = rx.try_recv() {
+        while let Ok(ev) = rx.try_recv() {
+            let mut replacement: Option<WorkEvent> = None;
             if let WorkEvent::Completed {
                 kind: WorkKind::Mutation(ref req),
-                ref mut result,
+                ref result,
             } = ev
             {
-                if let Ok(ref resp) = result {
+                if let Ok(resp) = result {
                     match resp {
                         Response::Open(open) => {
                             let (mode, port) = if open.mode == "safe" {
@@ -184,15 +189,43 @@ fn run_app(
                             } else {
                                 (WebViewMode::Normal, maintenance.port)
                             };
-                            if let Err(err) = webview.open(mode, &open.url, &open.version, port) {
-                                *result = Err(err);
-                            }
+                            frontend.open_mode = app.open_mode;
+                            let opened = frontend.open(
+                                mode,
+                                &open.url,
+                                &open.version,
+                                port,
+                            );
+                            let result = match opened {
+                                Ok(message) => Ok(Response::Message(ActionMessage { message })),
+                                Err(err) => Err(err),
+                            };
+                            replacement = Some(WorkEvent::Completed {
+                                kind: WorkKind::Mutation(req.clone()),
+                                result,
+                            });
                         }
-                        _ => apply_window_side_effects(req, &mut webview),
+                        Response::TuiLaunch(plan) => {
+                            // TTY 前台交接：恢复终端 → 继承 stdio 运行 → 重新进入。
+                            let spec = spec_from_plan(plan);
+                            let safe = plan.safe;
+                            let outcome = run_tui_foreground(
+                                &spec,
+                                || guard.suspend(),
+                                || guard.resume(),
+                            );
+                            let _ = terminal.clear();
+                            let (code, error) = match outcome {
+                                Ok(code) => (code, None),
+                                Err(err) => (None, Some(err)),
+                            };
+                            replacement = Some(WorkEvent::TuiExited { safe, code, error });
+                        }
+                        _ => apply_window_side_effects(req, frontend.webview_mut()),
                     }
                 }
             }
-            let follow_up = app.handle_work_event(ev);
+            let follow_up = app.handle_work_event(replacement.unwrap_or(ev));
             if !follow_up.is_empty() {
                 spawn_work(maintenance.clone(), tx.clone(), follow_up);
             }
@@ -200,8 +233,9 @@ fn run_app(
 
         if app.busy && last_busy_refresh.elapsed() >= Duration::from_millis(2500) {
             last_busy_refresh = Instant::now();
-            if let Some(work) = app.request_refresh(true) {
-                spawn_work(maintenance.clone(), tx.clone(), vec![work]);
+            let work = app.request_refresh(true);
+            if !work.is_empty() {
+                spawn_work(maintenance.clone(), tx.clone(), work);
             }
         }
 
@@ -252,7 +286,7 @@ fn run_app(
 }
 
 fn main() {
-    let cli = match parse_args() {
+    let mut cli = match parse_args() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
@@ -260,7 +294,7 @@ fn main() {
         }
     };
     if cli.show_help {
-        print_help();
+        println!("{}", help_text());
         return;
     }
     if cli.show_version {
@@ -275,6 +309,14 @@ fn main() {
         .unwrap_or_else(|| project_root.join("backend.json"));
     let config = match load_config(&config_path) {
         Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    // CLI --open-mode > backend.json web_open_mode > browser default.
+    cli.open_mode = match resolve_open_mode(&cli, config.web_open_mode.as_deref()) {
+        Ok(mode) => mode,
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(1);

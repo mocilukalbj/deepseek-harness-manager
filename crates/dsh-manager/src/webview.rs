@@ -89,6 +89,11 @@ impl ProcessWebViewController {
         }
     }
 
+    /// 供 auto 打开策略探测窗口程序是否存在（不创建窗口）。
+    pub fn try_resolve_exe(&self) -> Result<PathBuf, String> {
+        self.resolve_exe()
+    }
+
     fn resolve_exe(&self) -> Result<PathBuf, String> {
         let env_exe = std::env::var_os("DSH_WEBVIEW_EXE").map(|v| v.to_string_lossy().into_owned());
         let current_exe = std::env::current_exe().ok();
@@ -314,7 +319,10 @@ pub fn apply_window_side_effects(request: &Request, controller: &mut dyn WebView
         Request::StopNormal
         | Request::PluginInstall { .. }
         | Request::PluginRemove { .. }
-        | Request::PluginToggle { .. } => {
+        | Request::PluginToggle { .. }
+        | Request::UnifyProfileConfig { .. }
+        | Request::SplitProfileConfig
+        | Request::PluginSync { .. } => {
             controller.close(WebViewMode::Normal);
         }
         Request::StopSafe => {
@@ -324,7 +332,15 @@ pub fn apply_window_side_effects(request: &Request, controller: &mut dyn WebView
         | Request::Versions { .. }
         | Request::VersionInfo { .. }
         | Request::OpenNormal
-        | Request::OpenSafe => {}
+        | Request::OpenSafe
+        | Request::TuiInventory
+        | Request::InstallTui { .. }
+        | Request::SwitchTui { .. }
+        | Request::AlignTui
+        | Request::UninstallTui { .. }
+        | Request::TuiDoctor
+        | Request::PrepareTuiLaunch { .. }
+        | Request::SharedConfigStatus => {}
     }
 }
 

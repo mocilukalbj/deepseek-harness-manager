@@ -1,108 +1,143 @@
-# DeepSeek Harness Manager
+# DeepSeek Harness Manager（dshm）
 
-DeepSeek Harness 的独立桌面启动器、恢复入口和版本管理器。普通工作窗口仍直接使用内核自带的 WebUI；管理页面由外壳提供，即使没有安装内核或内核已经损坏，也能打开。
+DeepSeek Harness 的**纯 Rust** 终端管理器与 **Web + TUI 组合前端**启动器。一条 `dshm` 命令即可：
 
-## 界面预览
+- 管理内核版本（安装 / 切换 / 卸载）、插件与共享配置；
+- 打开 **Web 前端**：系统浏览器（默认，无需任何窗口程序）或可选的 `dsh-webview` 原生窗口；
+- 启动 **TUI 前端**：把终端完整交接给 `dsh-tui` 前台运行，退出后自动返回管理界面；
+- 在内核缺失或损坏时照常打开，作为恢复入口。
 
-从同一个管理器进入日常环境、安全模式和版本恢复。下图使用当前界面与固定演示数据生成，用户路径及运行状态为示例。
+管理逻辑全部在进程内由 Rust 完成（`dsh-core`），**不依赖 Tauri、Python 或 Harness 的 HTTP 管理 API**。安装内核需要 Node.js 与 npm，安装插件需要 pnpm；`dsh-tui` 前端另需其自身运行环境（见 [dsh-tui 管理](#dsh-tui-管理)）。
 
-![启动与恢复：普通模式、安全模式、当前内核和恢复入口](docs/screenshots/01-launch.png)
+> 历史说明：仓库早期包含 Tauri 桌面外壳与 Python 维护脚本，现已移除。`docs/examples.md` 中的截图为旧版桌面外壳界面快照，仅作历史参考；当前界面以 `dshm` 终端五页签为准。
 
-| 查找并选择内核版本 | 升级前检查插件声明 |
-| --- | --- |
-| [![内核发布版本列表，包含精确版本号和发布标签](docs/screenshots/02-kernel-versions.png)](docs/examples.md#2-获取内核版本) | [![候选内核与已装插件的兼容检查，展开冲突详情](docs/screenshots/03-kernel-compatibility.png)](docs/examples.md#3-候选内核与插件兼容性) |
-| **插件版本不匹配** | **选择声明匹配的版本** |
-| [![Sidebar 新版与当前内核的声明不匹配](docs/screenshots/05-plugin-incompatible.png)](docs/examples.md#5-插件版本不匹配) | [![Sidebar 旧版与当前内核的声明匹配](docs/screenshots/06-plugin-compatible.png)](docs/examples.md#6-插件声明匹配) |
-| **无内核仍可恢复** | **无内核仍可查看声明** |
-| [![没有内核时管理器仍可访问版本管理](docs/screenshots/07-no-kernel.png)](docs/examples.md#7-没有内核也能打开管理器) | [![没有内核时插件范围仍可读取，结果显示未核验](docs/screenshots/08-no-kernel-declarations.png)](docs/examples.md#8-没有内核也能查看兼容声明) |
-| **管理已装插件** | **查询失败与重试** |
-| [![查看已装插件和本地源码插件，支持停用与版本切换](docs/screenshots/04-plugins.png)](docs/examples.md#4-管理已装插件) | [![获取版本失败时明确显示超时原因并保留重试入口](docs/screenshots/09-query-error.png)](docs/examples.md#9-查询失败与重试) |
+## 快速开始
 
-**[查看完整 10 图操作示例 →](docs/examples.md)**，包含已装插件管理、查询失败与重试，以及截图复现方法。版本信息为文档快照；“声明匹配”不代表实际启动验证通过。
-
-## 启动
-
-Linux / macOS：
+Linux / WSL / macOS：
 
 ```sh
-./Start-DSH.sh            # 打开独立管理页面，不启动内核
-./Start-DSH.sh --normal   # 打开管理页并连接普通后端
-./Start-DSH.sh --safe     # 打开管理页并启动安全模式
-./Start-DSH.sh --build-only
+./Start-DSH.sh              # 等价于 ./Start-DSHM.sh：构建（按需）并打开 dshm 管理界面
+./Start-DSHM.sh --normal    # 打开管理界面并连接普通模式 WebUI（浏览器）
+./Start-DSHM.sh --safe      # 打开管理界面并启动安全模式 WebUI
+./Start-DSHM.sh --tui       # 打开管理界面并把终端交接给 dsh-tui
+./Start-DSHM.sh --safe-tui  # 交接给 dsh-tui 安全模式（隔离 DSH_HOME）
+./Start-DSHM.sh --build-only
 ```
 
-Windows + WSL 使用 `Start-DSH.ps1`，对应参数为 `-Normal`、`-Safe`、`-Manage`、`-BuildOnly`。Windows 脚本不再通过 WSL 检查内核才允许启动外壳；具体管理操作在所配置的 WSL 用户环境中执行。Windows / macOS 本次未做真机验收。
+也可以直接构建运行：
 
-外壳只在自身源码、构建配置或二进制变化时重建。内核升级、降级、缺失都不会再触发版本绑定或阻止管理窗口打开。构建依然需要 Rust / Tauri 系统依赖；管理操作需要 Python 3，安装内核需要 Node.js 和 npm，安装插件需要 pnpm。管理器没有依赖 Harness 的 HTTP 管理 API。
+```sh
+cargo build -p dsh-manager --release --locked
+./target/release/dshm --help
+```
 
-## 安全模式
+Windows + WSL 使用 `Start-DSH.ps1`（参数 `-Normal`、`-Safe`、`-Manage`、`-Web`、`-Tui`、`-SafeTui`、`-OpenMode`、`-Config`、`-WebviewExe`、`-BuildOnly`、`-ForceBuild`、`-BuildWebView`），脚本在配置的 WSL 发行版与用户内执行 `Start-DSHM.sh`。详见 [Windows＋WSL](docs/windows-wsl.md)。
 
-安全模式在另一个端口、独立的全新 `DSH_HOME` 和单独的 WebView Cookie 存储中启动，仅声明两个随内核交付的官方 bundle：
+### CLI 选项
 
-- `@deepseek-ai/dsh-base`
-- `@deepseek-ai/dsh-web-app`
+| 选项 | 说明 |
+| --- | --- |
+| `--manage` | 仅打开管理界面（默认） |
+| `--web` / `--normal` | 打开管理界面并连接普通模式 WebUI |
+| `--safe` | 打开管理界面并启动安全模式 WebUI |
+| `--tui` | 打开管理界面并前台交接启动 `dsh-tui` |
+| `--safe-tui` | 前台交接启动 `dsh-tui` 安全模式 |
+| `--open-mode browser\|webview\|auto` | Web 前端打开策略，默认 `browser` |
+| `--config <路径>` | 指定 `backend.json` |
+| `--webview-exe <路径>` | 指定 `dsh-webview(.exe)` 窗口程序 |
+| `-h` / `-V` | 帮助 / 版本 |
 
-Harness 自身采用插件架构，因此“完全零插件”无法提供 WebUI。此处的安全模式保证启动时不加载第三方插件、日常 profile、用户覆盖 patch、快照和项目 `.env`。它保留运行 Harness 所必需的官方组件。
+启动模式互斥；`--open-mode` 与启动模式正交，可自由组合（如 `./Start-DSHM.sh --safe --open-mode webview`）。
 
-每次新的安全启动都会创建干净目录，不复制会话、密钥或模型配置。日常数据不会被安全模式修改；安全环境需要单独配置模型。安全目录保留在 `management_home/safe-runs/`，停止只结束外壳记录且身份仍匹配的进程，不删除其中的数据。安全进程不会随管理窗口关闭而退出，可以再次打开管理页停止它。
+## 五页签界面
 
-安全模式不能修复损坏的内核本身；这种情况使用独立版本管理。该模式隔离的是启动配置和第三方插件，不是额外的操作系统安全沙箱。
+`dshm` 使用 `ratatui + crossterm`，支持数字键与 **Herdr 兼容的 SGR 左键点击 / 悬停滚轮**（仅启用 `?1000h + ?1006h`，右键菜单、拖拽划词与 `Ctrl/Alt+Click` 留给外层终端）。
+
+| 页签 | 内容 |
+| --- | --- |
+| **1 启动与前端** | 概览：内核版本、Web 后端状态、dsh-tui 版本与对齐/兼容徽标、共享配置状态。左右双前端卡片：Web（`o` 普通 Web、`x` 停后端、`s` 安全 Web、`k` 停安全、`m` 切换打开方式）与 TUI（`t` 启动 dsh-tui、`u` TUI 安全模式、`D` 诊断、`j` 跳转管理） |
+| **2 内核版本** | 本机内核列表、npm 版本查询与安装；兼容声明区**置顶高亮 dsh-tui 与候选内核的声明匹配结果**（`tui_compat`），再列出各 profile 已装插件的 peer 检查 |
+| **3 dsh-tui** | Profile / 启动器（dsh-tui、dst）版本与对齐状态、一键对齐、诊断报告、本机托管版本切换与确认卸载、npm 发布版本查询与一键安装 |
+| **4 插件与配置** | 顶部 Web + TUI 共享配置面板（整合 / 漂移合并 / 拆回，均带二次确认与自动备份）；下方插件列表（dsh-tui 受保护，`S` 跨前端同步第三方插件） |
+| **5 操作日志** | 维护日志有界尾部，token 自动脱敏，`j/k/滚轮` 滚动 |
+
+完整键位与鼠标交互见 [docs/dshm.md](docs/dshm.md)。
+
+## Web 前端打开策略
+
+- **browser（默认）**：直接以**参数数组**调用系统打开命令——Linux `xdg-open`、WSL 优先 `wslview`（缺失时 `cmd.exe /c start`）、macOS `open`、Windows `cmd.exe /c start`。绝不拼接 shell 字符串；认证 URL 先经本机回环 / 端口 / token 校验。
+- **webview**：复用可选的 `dsh-webview` 极薄窗口壳（`tao + wry`，stdin 单行 JSON 控制，token 不进命令行参数，端口导航锁，普通 / 安全模式独立 Cookie 目录）。
+- **auto**：存在 `dsh-webview` 则用窗口，否则回退浏览器。
+
+**安全模式的 Cookie 隔离**：browser 打开安全模式时自动把 `127.0.0.1` 改写为 `localhost`——浏览器按主机名隔离 Cookie，安全环境与日常环境互不串扰。状态栏与日志中的 URL 一律脱敏 token。
+
+`dsh-webview` 为可选组件：不构建它也能完整使用浏览器路径。构建方式见 [docs/dshm.md](docs/dshm.md#构建可选的-dsh-webview-窗口外壳)。
+
+## TUI 前台交接（TTY Handoff）
+
+响应 `Response::TuiLaunch(plan)`（由 `dsh-core` 的 `PrepareTuiLaunch` 生成）时，`dshm`：
+
+1. **完整恢复终端**：关闭鼠标上报 → 离开 alternate screen → 关闭 raw mode；
+2. 以**继承 stdio** 前台运行 `dsh-tui`（安全模式使用隔离 `DSH_HOME` 的救援环境）；
+3. 子进程退出后**重新进入** dshm 终端状态，触发 `terminal.clear()` 与一次静默刷新；
+4. 状态栏反馈**退出码**（被信号终止时如实说明）。
+
+panic hook 与 Drop 守卫保证任何失败路径都会恢复终端；交接期间维护线程照常工作，返回后统一刷新。
+
+## dsh-tui 管理
+
+页签 3 提供与内核同等的生命周期管理（由 `dsh-core` 原生引擎执行）：
+
+- **状态栏**：Profile 版本、全局启动器（`dsh-tui` / `dst`）版本、对齐状态（已对齐 / 未对齐 / 未安装 / 缺少 profile）与当前内核兼容徽标。
+- **一键对齐**：`[a]` 对齐到 Profile（把全局启动器安装到 profile 版本）、`[A]` 对齐到启动器（profile 跟随当前启动器）。
+- **`[D]` 诊断**：展示 `DoctorReport` 结果区——node / dsh / pnpm、版本对齐、内核兼容、密钥**是否配置**（只报状态，不读值）。
+- **本机托管版本**：管理器安装的版本保留在 `management_home/dsh-tui/versions/`，支持切换（profile 与启动器同步）；卸载走与内核同等的**安全确认流**（模态二次确认、列出实际删除目录、当前使用中的版本拒绝卸载、保留会话与配置）。
+- **npm 发布版本**：固定查询 `@deepseek-harness-tui/dsh-tui`，展示与当前内核的 peer 声明核验；输入精确版本后 `[i]` 一键安装，**同步更新启动器 + profile**。
+
+## Web + TUI 共享配置
+
+页签 4 顶部面板管理两个前端 profile（`web` 与 `dsh-tui`）的 `cordis.patch.yml` 覆盖层：
+
+- **状态**：已整合 / 检测到漂移 / 未整合 / 空配置；展示共享与各 profile 的条目数、id 摘要，`[Space]` 或点击 `▶/▼` 展开差异项（漂移 id、仅 web / 仅 dsh-tui / 仅共享）。
+- **`[W]` / `[T]` 整合为共享配置**（Web 优先 / TUI 优先）：按条目 id 无损合并到 `$DSH_HOME/cordis.patch.yml`，冲突按优先侧解决，两侧 profile 补丁置为占位空数组。
+- **`[M]` 合并漂移项**：按上次优先侧重新合并，消除漂移。
+- **`[U]` 拆回独立配置**：共享内容回写两个 profile，移除共享正本。
+
+所有操作均带**二次确认模态**（模态打开时背景点击 / 滚轮被遮罩），且**已自动备份**（原文件旁生成 `.bak-<时间戳>` 私有备份）。dshm 内置安全模式使用隔离 `DSH_HOME`，不读取这些补丁，**不受整合 / 拆回影响**。条目解析为行级无损文本块处理：不重排 YAML，`!!js` 表达式与注释原样保留；缺少 id 或重复 id 的补丁会拒绝合并。
 
 ## 内核管理
 
-![卸载旧内核：新版本保持选用，卸载前确认旧版本及安装目录](docs/screenshots/10-uninstall-core.png)
+在页签 2 查看当前版本与本机保留版本，查询 npm 版本（标注发布标签与预发布），安装精确版本或切换本机版本；没有内核时也能查询、安装。候选内核的兼容声明区置顶显示 dsh-tui 匹配结果，并逐 profile 检查已装插件的 DSH peer 声明，展开可见每个依赖的原始范围。
 
-在“内核版本”中查看当前版本及本机保留版本，查询 npm 上的版本，安装精确版本号或切换到本机版本。没有内核时也能查询、安装。
+安装流程：临时目录下载候选 → 固定官方子包版本、协调精确基础依赖 → 干净环境试启动并验证认证 → 停止普通 / 安全后端后原子切换 `dsh` 符号链接 → 后端保持停止，由用户选择启动模式。安装失败不切换当前入口。
 
-“获取可用版本”会直接显示可滚动的版本列表，标注 npm 发布标签和预发布版本。选择版本会自动读取该精确版本的元数据；手动输入版本时点击“查看兼容声明”。查询失败和无发布版本会明确显示，不把空列表当作查询成功。
+卸载：确认区域列出版本号与实际删除目录，支持取消；先停止后端，只移除该安装的程序文件，保留会话、配置与插件数据。当前选用版本需先切换后才能卸载；支持管理器安装与首次切换时记录的 npm 全局安装，其他外部安装提示用原方式处理。同一版本的多份安装按入口路径分别管理。
 
-候选内核页面同时检查各 profile 已装插件的 DSH peer 声明，展示与目标内核的匹配结果；展开插件可看每个依赖包名和原始范围。此检查不需要启动当前或候选内核。
-
-安装流程：
-
-1. 在管理器自己的临时安装目录下载候选版本，不覆盖当前版本。
-2. 固定官方内核子包版本，协调声明的精确基础依赖并去重，避免旧 npm 发布包浮动依赖混装。
-3. 检查版本号，在临时干净环境启动 WebUI，验证认证和启动清单。
-4. 安装通过后，停止普通后端与安全后端，原子切换 `dsh` 符号链接。
-5. 后端保持停止，由用户选择普通或安全模式启动。
-
-更新并切换到新内核后，在“本机版本”中点击旧版本的“卸载”。确认区域会列出版本号和实际删除目录，支持取消。卸载先停止普通和安全后端，只移除该安装的程序文件，保留会话、配置和 profile 插件；完成后可重新启动当前内核。
-
-当前选用的内核不能直接卸载，需先切换到另一个版本。支持管理器安装的版本，以及首次切换时记录的原 npm 全局安装；其他外部安装会提示使用原安装方式处理。同一版本的多份安装按入口路径分别管理，卸载一份不会移除另一份。卸载完成的版本如需再次使用，需要重新安装。[查看卸载图文示例](docs/examples.md#10-更新后卸载旧内核)。
-
-已安装版本放在 `management_home/kernels/`。当前可用安装和原始入口仍可切回；这里不复制用户数据，也不会声称旧内核能读取新版写入的数据。切换内核前后若涉及数据格式迁移，需按版本本身的兼容性处理。
-
-普通后端的服务入口应调用相同的 `dsh` 符号链接，例如 `~/.npm-global/bin/dsh web --no-open`。如果入口是自定义普通文件，管理器拒绝覆盖；可以通过 `core_executable` 指定可管理的绝对符号链接路径。外部 `npm install -g` 仍可能覆盖这个链接；刷新管理页面可重新检测实际版本。
-
-安装失败不会切换当前入口。若候选版本已安装但停止服务失败，该版本会保留在本机列表中供稍后切换。所有版本管理操作均串行加锁。
+已安装版本放在 `management_home/kernels/`。普通后端服务入口应调用同一 `dsh` 符号链接（如 `~/.npm-global/bin/dsh web --no-open`）；自定义普通文件入口拒绝覆盖，可用 `core_executable` 指定可管理的绝对符号链接路径。所有版本管理操作串行加锁。
 
 ## 插件管理
 
-管理器直接读取 `$DSH_HOME/profiles/<name>/package.json`、已安装包元数据和版本声明，不导入第三方插件代码。
+页签 4 直接读取 `$DSH_HOME/profiles/<name>/package.json` 与已安装包元数据，不导入第三方插件代码：
 
-支持：
+- 查看各 profile 已装版本、依赖声明、bundle 启用状态与内核 peer 声明；
+- 无需启动内核即可查询并安装插件精确版本（升级 / 回退），展示候选版本完整 DSH peer 声明、可选标记、Node engines 与当前内核匹配结果；
+- 启用 / 停用 / 移除第三方 bundle；本地 `link:` / `file:` 源码插件可停用、移除，不用注册表版本覆盖；
+- **`@deepseek-harness-tui/dsh-tui` 受保护**：禁用移除 / 停用 / 同步，提示前往页签 3 管理；
+- **`[S]` 跨前端同步**：把选中第三方插件从 `web` 同步到 `dsh-tui`（或反向），按精确版本或 `link:/file:` 规格执行；UI 绑定插件与官方组件拒绝同步。
 
-- 查看各 profile 的已安装版本、依赖声明、bundle 启用状态及内核 peer 声明。
-- 无需启动内核，查询并安装插件精确版本，升级或回退。
-- 选择候选版本后显示其完整 DSH peer 声明、可选依赖标记、Node.js engines 要求及与当前内核的匹配结果；其他 peer 声明可展开查看。
-- 启用、停用或移除第三方 bundle。
-- 保留本地 `link:` / `file:` 源码插件，允许停用、移除，但不使用注册表版本覆盖本地源码。
+操作前先停止普通后端，避免 HMR 读取更新一半的依赖；完成后手动启动。安装经 pnpm `--ignore-scripts` 执行，有构建需求的包按插件说明单独处理。兼容检查使用 npm 自带 semver：DSH peer 范围按官方声明规则包含预发布版本；所有 DSH peer 必须匹配，无效范围单独标明；未声明 / 无内核 / 无法计算分别显示，不冒充匹配。声明匹配不代表实际启动验证通过。
 
-操作前先停止普通后端，避免 HMR 读取更新一半的依赖；完成后手动启动。安装通过 pnpm 执行，使用 `--ignore-scripts`，有构建需求的包需要在终端按插件说明单独处理。本地源码的 Git 版本由其项目管理，管理器不自动改写源码。
+pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码并核对已安装版本，不只凭 `Done` 日志判断成功。pnpm 11 建议 ≥ 11.23.0（早期版本存在结束后不退出的问题，[官方记录](https://github.com/pnpm/pnpm/issues/13617)）。`minimumReleaseAgeExclude` 中同一包的多个精确版本应写成一条并集（`example-plugin@1.0.0 || 1.1.0`）；管理器不自动修改例外，也不关闭发布时间策略。
 
-启用/停用作用于 profile 的 `dsh.profile.bundles`；用户在 `cordis.patch.yml` 中自行注入的额外条目仍应在对应 patch 中处理。安全模式不读取这些 patch，因此仍可用于排查。声明的 peer 兼容范围不等于运行验证通过。内核组件不能通过插件管理单独替换或移除。
+## 安全模式（Web）
 
-兼容检查使用 npm 自带的 semver，无需导入内核或插件代码。DSH peer 范围按[官方声明规则](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/boot/app-boot/README.md)包含预发布版本，`workspace:*` / `workspace:^` / `workspace:~` 指向运行时版本。所有 DSH peer 都必须匹配；无效范围单独标明。没有声明显示“未声明”，缺少内核或无法计算显示“未核验”，都不会显示为匹配。其他 peer 和非 Node.js engines 只展示原始声明，不推断本机已满足。查询使用当前 npm registry 配置，网络超时可以重试。
+安全模式在另一端口、独立全新 `DSH_HOME` 中启动，仅声明随内核交付的官方 bundle（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`）：不加载第三方插件、日常 profile、用户覆盖 patch、快照与项目 `.env`。每次启动创建干净目录，不复制会话、密钥或模型配置；日常数据不会被修改。安全目录保留在 `management_home/safe-runs/`，停止只结束外壳记录且身份仍匹配的进程。安全进程不随管理窗口关闭而退出，可再次打开管理页停止。
 
-pnpm 失败时会显示日志，普通后端保持停止。检查和修复依赖后再启动；管理器不把失败的依赖操作显示为成功。
-
-若日志已显示 `Done in …`，管理器却一直等待，请检查 pnpm 版本。pnpm 11 早期版本存在结束后重新创建工作线程、导致进程不退出的问题，已在 11.23.0 修复（[官方记录](https://github.com/pnpm/pnpm/issues/13617)）；使用 pnpm 11 时建议至少升级到该版本。管理器等待真实退出码后才报告成功，并核对已安装版本；不会仅凭 `Done` 日志判断成功。维护命令不接收交互输入，插件操作关闭 pnpm 自身的更新通知。
-
-`minimumReleaseAgeExclude` 中同一包的多个精确版本应写成一条并集，例如 `example-plugin@1.0.0 || 1.1.0`。旧版 pnpm 只使用第一条同名规则，分开记录可能导致已经记录的版本再次被发布时间检查拒绝。管理器不自动修改这些例外，也不关闭整个发布时间策略。
+安全模式隔离的是启动配置与第三方插件，不是操作系统级沙箱，也不能修复损坏的内核本身——后者用页签 2 的版本管理。`dsh-tui` 的安全模式（`--safe-tui` / `[u]`）同样使用隔离 `DSH_HOME`，只提供只读诊断、插件清单与修复指引（`dsh-tui safe`）。
 
 ## 配置
 
-复制 `backend.example.json` 为 `backend.json`，设置实际路径。Linux 配置示例：
+复制 `backend.example.json` 为 `backend.json`（WSL 用 `backend.wsl.example.json`）：
 
 ```json
 {
@@ -118,47 +153,40 @@ pnpm 失败时会显示日志，普通后端保持停止。检查和修复依赖
 | `home` | 后端 Unix 用户目录；Windows 下为 WSL 用户目录 |
 | `port` | 普通后端端口 |
 | `safe_port` | 可选，默认 `port + 1`，必须不同 |
-| `journal_unit` | 可选，systemd 用户服务名，用于连接、启动和停止普通后端 |
-| `launcher` | 可选，启动脚本，支持 `start` 与 `stop`；相对路径以 `home` 为基准 |
-| `log_glob` | 可选，用于发现普通后端认证 URL 的日志路径或 glob |
-| `dsh_home` | 可选，默认 `home/.dsh`；应与普通服务实际使用的数据目录一致 |
+| `journal_unit` | 可选，systemd 用户服务名，用于连接 / 启动 / 停止普通后端 |
+| `launcher` | 可选，启动脚本（支持 `start` / `stop`），相对路径以 `home` 为基准 |
+| `log_glob` | 可选，发现普通后端认证 URL 的日志路径或 glob |
+| `dsh_home` | 可选，默认 `home/.dsh`；应与普通服务实际数据目录一致 |
 | `management_home` | 可选，默认 `home/.local/share/dsh-tauri` |
 | `core_executable` | 可选，可管理的 `dsh` 符号链接绝对路径 |
+| `tui_executable` | 可选，可管理的 `dsh-tui` 启动器路径 |
+| `webview_exe` | 可选，`dsh-webview(.exe)` 路径（亦可用 `DSH_WEBVIEW_EXE` / `--webview-exe`） |
 | `distribution` / `user` | Windows + WSL 必填 |
 
-配置了 `journal_unit` 时优先使用该服务。普通后端已运行但没有停止方式时，版本管理会拒绝修改安装。端口被未知进程占用时不会强行接管。
-
-如果服务使用自定义 `DSH_HOME`，需同步设置 `dsh_home`。`launcher` 运行时应自行使用正确的数据目录和同一内核入口。
+配置 `journal_unit` 时优先使用该服务；普通后端已运行但没有停止方式时，版本管理拒绝修改安装；端口被未知进程占用时不强行接管。服务使用自定义 `DSH_HOME` 时需同步设置 `dsh_home`。
 
 ## 管理边界与日志
 
-- Tauri 维护命令只授权给本地 `manager` 窗口，并再次校验调用窗口的标签及 URL。
-- 普通 / 安全 WebUI 无维护 IPC 权限，不能调用安装、卸载或进程控制接口。
-- 后端窗口只允许导航到自己的本机端口，认证 token 不返回到管理页面。
-- 包名、精确版本及 profile 路径有输入校验。包管理器使用参数数组，不拼接 shell 命令。
-- 安全后端使用记录的进程身份避免误杀复用 PID 的无关进程。
-- 管理日志位于 `management_home/maintenance.log`；UI 展示有界尾部并隐藏 URL token。
-
-外壳的 Linux 构建和桌面日志仍位于 `build-linux.log`、`desktop-linux.log`。管理页面出错后保持打开，可以重试、切换版本或查看日志。
+- 维护能力只存在于本地 `dshm` 进程；Web / WebView 前端无维护权限，不能调用安装、卸载或进程控制。
+- 后端窗口只允许导航到自己的本机端口；认证 token 不进入命令行参数、不返回管理页面，展示一律脱敏。
+- 包名、精确版本、profile 路径均有输入校验；包管理器与浏览器打开均使用参数数组，不拼接 shell 命令。
+- 安全后端用记录的进程身份避免误杀复用 PID 的无关进程；卸载有目录结构 / 重定向 / 用户数据守卫。
+- 管理日志位于 `management_home/maintenance.log`；页签 5 展示有界尾部并隐藏 token。
 
 ### 下载时报 `ETARGET / No matching version found`
 
-这表示 npm 在本次解析中找不到要求的精确依赖版本；可能是旧元数据缓存、注册表同步延迟，或发布者尚未发布所依赖的版本。它与插件安装日志中的 `--ignore-scripts` 无关。
-
-版本查询和内核安装会优先刷新在线元数据。内核安装或依赖整理遇到 `ETARGET` 时，会用独立的临时缓存重试一次，不清空共享 npm 缓存、不更换 registry，也不擅自替换依赖版本。仍失败时显示具体缺失的包，清理候选安装，并保留当前内核与插件。可稍后重试或选择另一个版本；不需要卸载现有内核。
-
-错误提示只包含本次失败命令的输出，历史安装记录仍保留在操作日志中，避免将旧的插件安装或卸载日志误认为本次下载的原因。
+表示 npm 在本次解析中找不到要求的精确依赖版本（旧元数据缓存、注册表同步延迟或发布不完整）。版本查询与安装优先刷新在线元数据；遇 `ETARGET` 用独立临时缓存重试一次，不清空共享缓存、不更换 registry、不擅自替换依赖版本。仍失败时显示具体缺失的包并保留当前内核 / 启动器与插件，可稍后重试或换版本。错误提示只包含本次失败命令的输出，历史记录仍在操作日志中。
 
 ## 验证
 
 ```sh
-python3 -m unittest discover -s scripts -p 'test_*.py'
-node --check ui/manager.js
-python3 scripts/check-plugin-management.py  # 使用临时本机注册表，不修改用户插件
-cargo test --locked
-./Start-DSH.sh --build-only
+cargo test --workspace --locked
+cargo build -p dsh-manager --release --locked
+cargo build -p dsh-webview --release --locked   # 可选窗口外壳
+./Start-DSHM.sh --build-only
+./target/release/dshm --help
 ```
 
-测试覆盖无内核管理、干净环境隔离、拒绝越界 profile、保护官方组件、下载失败保留当前内核、原子切换、进程身份、单操作锁和远程 WebUI 拒绝维护权限。WebKit 认证回归仍可使用 `scripts/check-webkit-auth.py`。
+测试覆盖：五页签 80x24 / 140x42 渲染与模态遮罩、无内核管理、dsh-tui 版本查询 / 对齐 / 诊断 / 卸载确认、共享配置整合 / 漂移合并 / 拆回确认、浏览器安全模式 localhost 改写与 token 脱敏、TTY 交接顺序与失败恢复、鼠标点击 / 滚轮回归、过期响应丢弃、干净环境隔离、越界 profile 拒绝、官方组件保护、下载失败保留当前内核、原子切换、进程身份与单操作锁。
 
-`python3 -B scripts/check-manager-ui.py` 在有图形会话和 Python GI / WebKit2 4.1 的环境中验证可见版本列表、选择候选版本、无内核声明查看、查询失败提示和过期响应丢弃。使用模拟 IPC，不修改本机安装；可传入项目路径和截图输出路径。
+更多细节：[dshm 终端界面](docs/dshm.md) · [Windows＋WSL](docs/windows-wsl.md) · [内核 peer 声明快照](docs/kernel-0.3.0-rc.1-peer-dependencies.md)

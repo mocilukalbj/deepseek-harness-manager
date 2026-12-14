@@ -7,6 +7,7 @@ export PATH="$HOME/.cargo/bin:$HOME/.npm-global/bin:$HOME/.local/bin:$PATH"
 
 BUILD_ONLY=0
 FORCE_BUILD=0
+BUILD_WEBVIEW=0
 MODE_COUNT=0
 APP_ARGS=()
 
@@ -20,12 +21,16 @@ while [[ $# -gt 0 ]]; do
       FORCE_BUILD=1
       shift
       ;;
-    --normal|--safe|--manage)
+    --build-webview)
+      BUILD_WEBVIEW=1
+      shift
+      ;;
+    --manage|--normal|--web|--tui|--safe|--safe-tui)
       MODE_COUNT=$((MODE_COUNT + 1))
       APP_ARGS+=("$1")
       shift
       ;;
-    --config|--webview-exe)
+    --open-mode|--config|--webview-exe)
       if [[ $# -lt 2 ]]; then
         echo "错误：选项 $1 需要参数值。" >&2
         exit 2
@@ -45,25 +50,38 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $MODE_COUNT -gt 1 ]]; then
-  echo "错误：--normal、--safe、--manage 只能选择一种。" >&2
+  echo "错误：--manage、--normal、--web、--tui、--safe、--safe-tui 只能选择一种启动模式（--open-mode 可与启动模式组合）。" >&2
   exit 2
 fi
 
-BINARY="$ROOT/target/release/dshm"
-NEEDS_BUILD=0
-if [[ $FORCE_BUILD -eq 1 || ! -x "$BINARY" ]]; then
-  NEEDS_BUILD=1
-elif [[ -n "$(find "$ROOT/crates" "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" -type f -newer "$BINARY" -print -quit 2>/dev/null || true)" ]]; then
-  NEEDS_BUILD=1
+needs_build() {
+  local binary="$1"
+  shift
+  if [[ $FORCE_BUILD -eq 1 || ! -x "$binary" ]]; then
+    return 0
+  fi
+  if [[ -n "$(find "$@" -type f -newer "$binary" -print -quit 2>/dev/null || true)" ]]; then
+    return 0
+  fi
+  return 1
+}
+
+if [[ $BUILD_WEBVIEW -eq 1 ]] && needs_build "$ROOT/target/release/dsh-webview" "$ROOT/crates/dsh-webview" "$ROOT/Cargo.toml" "$ROOT/Cargo.lock"; then
+  echo "正在构建 dsh-webview…"
+  (cd "$ROOT" && cargo build -p dsh-webview --release --locked)
 fi
 
-if [[ $NEEDS_BUILD -eq 1 ]]; then
+BINARY="$ROOT/target/release/dshm"
+if needs_build "$BINARY" "$ROOT/crates" "$ROOT/Cargo.toml" "$ROOT/Cargo.lock"; then
   echo "正在构建 dshm…"
   (cd "$ROOT" && cargo build -p dsh-manager --release --locked)
 fi
 
 if [[ $BUILD_ONLY -eq 1 ]]; then
   echo "dshm 构建完成：$BINARY"
+  if [[ $BUILD_WEBVIEW -eq 1 ]]; then
+    echo "dsh-webview 构建完成：$ROOT/target/release/dsh-webview"
+  fi
   exit 0
 fi
 

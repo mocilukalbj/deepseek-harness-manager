@@ -933,3 +933,262 @@ fn plugin_install_injects_workspace_root_flag_when_workspace_file_exists() {
     assert!(streams[0].1.contains(&"-w".to_string()));
     let _ = resolve_path(&f.root);
 }
+
+fn write_kernel_stage(f: &Fixture, extra: &[(&str, Value)]) -> PathBuf {
+    let stage = f.root.join("stage");
+    atomic_json(
+        &stage.join("package.json"),
+        &json!({"name": "dsh-shell-runtime", "private": true, "dependencies": { (CORE): "0.3.0-rc.1" }}),
+    )
+    .unwrap();
+    for (name, pkg) in extra {
+        atomic_json(
+            &stage
+                .join("node_modules")
+                .join(name)
+                .join("package.json"),
+            pkg,
+        )
+        .unwrap();
+    }
+    stage
+}
+
+#[test]
+fn normalize_core_fills_missing_non_optional_peers_and_approves_scripts() {
+    let f = Fixture::new();
+    let stage = write_kernel_stage(
+        &f,
+        &[
+            (
+                "@deepseek-ai/dsh-app-boot",
+                json!({
+                    "name": "@deepseek-ai/dsh-app-boot",
+                    "version": "0.3.0-rc.1",
+                    "peerDependencies": {
+                        "@deepseek-ai/cordis-plugin-group": "~1.2.0",
+                        "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
+                        "@deepseek-ai/cordis-plugin-optional": "^1.0.0"
+                    },
+                    "peerDependenciesMeta": {
+                        "@deepseek-ai/cordis-plugin-optional": { "optional": true }
+                    }
+                }),
+            ),
+            (
+                CORE,
+                json!({
+                    "name": CORE,
+                    "version": "0.3.0-rc.1",
+                    "peerDependencies": { "@deepseek-ai/dsh-scope": "0.3.0-rc.1" }
+                }),
+            ),
+        ],
+    );
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("npm".into(), PathBuf::from("npm"));
+    *f.host.stream_hook.lock().unwrap() = Some(Arc::new(|_, _, _, _| Ok(())));
+
+    f.manager.normalize_core(&stage, "0.3.0-rc.1").unwrap();
+
+    let manifest: Value = read_json(&stage.join("package.json")).unwrap();
+    assert_eq!(manifest["dependencies"]["@deepseek-ai/cordis-plugin-group"], "~1.2.0");
+    assert_eq!(manifest["dependencies"]["@deepseek-ai/dsh-scope"], "0.3.0-rc.1");
+    assert!(manifest["dependencies"]
+        .as_object()
+        .unwrap()
+        .get("@deepseek-ai/cordis-plugin-optional")
+        .is_none());
+    assert_eq!(manifest["overrides"][CORE], "0.3.0-rc.1");
+
+    let streams = f.host.streams.lock().unwrap();
+    let verbs: Vec<&str> = streams.iter().map(|s| s.1.first().map(String::as_str).unwrap_or("")).collect();
+    let pos = |verb: &str| verbs.iter().position(|v| *v == verb).expect(verb);
+    assert!(pos("install") < pos("dedupe"));
+    assert!(pos("dedupe") < pos("install-scripts"));
+    assert!(pos("install-scripts") < pos("rebuild"));
+}
+
+#[test]
+fn normalize_core_rejects_conflicting_peer_ranges_without_running_npm() {
+    let f = Fixture::new();
+    let stage = write_kernel_stage(
+        &f,
+        &[
+            (
+                "@deepseek-ai/dsh-app-boot",
+                json!({
+                    "name": "@deepseek-ai/dsh-app-boot",
+                    "version": "0.3.0-rc.1",
+                    "peerDependencies": { "@deepseek-ai/cordis-plugin-group": "~1.2.0" }
+                }),
+            ),
+            (
+                "@deepseek-ai/dsh-session",
+                json!({
+                    "name": "@deepseek-ai/dsh-session",
+                    "version": "0.3.0-rc.1",
+                    "peerDependencies": { "@deepseek-ai/cordis-plugin-group": "^1.2.0" }
+                }),
+            ),
+        ],
+    );
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("npm".into(), PathBuf::from("npm"));
+    *f.host.stream_hook.lock().unwrap() = Some(Arc::new(|_, _, _, _| Ok(())));
+
+    let err = f.manager.normalize_core(&stage, "0.3.0-rc.1").unwrap_err();
+    assert!(err.contains("冲突"), "{err}");
+    assert!(f.host.streams.lock().unwrap().is_empty());
+}
+
+#[test]
+fn normalize_core_install_scripts_failure_is_best_effort() {
+    let f = Fixture::new();
+    let stage = write_kernel_stage(&f, &[]);
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("npm".into(), PathBuf::from("npm"));
+    *f.host.stream_hook.lock().unwrap() = Some(Arc::new(|_cmd, args, _cwd, _env| {
+        if args.first().map(String::as_str) == Some("install-scripts") {
+            Err(RunError::Failed("unknown command".into()))
+        } else {
+            Ok(())
+        }
+    }));
+
+    f.manager.normalize_core(&stage, "0.3.0-rc.1").unwrap();
+    let streams = f.host.streams.lock().unwrap();
+    assert!(streams.iter().any(|s| s.1.first().map(String::as_str) == Some("install-scripts")));
+    assert!(!streams.iter().any(|s| s.1.first().map(String::as_str) == Some("rebuild")));
+}
+
+#[test]
+fn dsh_tui_is_protected_from_generic_plugin_actions() {
+    let f = Fixture::new();
+    for request in [
+        Request::PluginRemove {
+            profile: "web".into(),
+            package: "@deepseek-harness-tui/dsh-tui".into(),
+        },
+        Request::PluginToggle {
+            profile: "web".into(),
+            package: "@deepseek-harness-tui/dsh-tui".into(),
+            enabled: false,
+        },
+    ] {
+        let err = f.manager.plugin_action(&request).unwrap_err();
+        assert!(err.contains("专用管理"), "{err}");
+    }
+    assert!(f.host.streams.lock().unwrap().is_empty());
+}
+
+#[test]
+fn config_web_open_mode_defaults_and_parses() {
+    let without: Config =
+        serde_json::from_str(r#"{"home": "/tmp/h", "port": 3080}"#).unwrap();
+    assert_eq!(without.web_open_mode, None);
+    let with_mode: Config = serde_json::from_str(
+        r#"{"home": "/tmp/h", "port": 3080, "web_open_mode": "webview"}"#,
+    )
+    .unwrap();
+    assert_eq!(with_mode.web_open_mode.as_deref(), Some("webview"));
+}
+
+#[test]
+fn version_info_for_core_populates_tui_compat() {
+    let mut f = Fixture::new();
+    // current kernel on disk
+    let core_entry = f.root.join("core/lib/bin.js");
+    fs::create_dir_all(core_entry.parent().unwrap()).unwrap();
+    fs::write(&core_entry, "console.log('core')\n").unwrap();
+    atomic_json(
+        &f.root.join("core/package.json"),
+        &json!({"name": CORE, "version": "0.1.5-rc.1"}),
+    )
+    .unwrap();
+    f.manager.config.core_executable =
+        Some(core_entry.to_string_lossy().into_owned());
+
+    // managed dsh-tui 0.21.0
+    let tui_root = f
+        .manager
+        .tui_state_dir()
+        .join("versions/0.21.0-abcd/node_modules/@deepseek-harness-tui/dsh-tui");
+    fs::create_dir_all(tui_root.join("lib")).unwrap();
+    fs::write(tui_root.join("lib/cli.js"), "console.log('tui')\n").unwrap();
+    atomic_json(
+        &tui_root.join("package.json"),
+        &json!({
+            "name": "@deepseek-harness-tui/dsh-tui",
+            "version": "0.21.0",
+            "bin": { "dsh-tui": "lib/cli.js", "dst": "lib/cli.js" },
+            "peerDependencies": { (CORE): ">=0.2.0" }
+        }),
+    )
+    .unwrap();
+    let managed_dir = f
+        .manager
+        .tui_state_dir()
+        .join("versions/0.21.0-abcd");
+    atomic_json(
+        &managed_dir.join("package.json"),
+        &json!({"name": "dsh-tui-shell-runtime", "private": true, "dependencies": {"@deepseek-harness-tui/dsh-tui": "0.21.0"}}),
+    )
+    .unwrap();
+    atomic_json(
+        &managed_dir.join("ready.json"),
+        &json!({"entry": tui_root.join("lib/cli.js").to_string_lossy(), "version": "0.21.0"}),
+    )
+    .unwrap();
+    let bin = f.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(tui_root.join("lib/cli.js"), bin.join("dsh-tui")).unwrap();
+    std::os::unix::fs::symlink(tui_root.join("lib/cli.js"), bin.join("dst")).unwrap();
+
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("npm".into(), PathBuf::from("npm"));
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("node".into(), PathBuf::from("/usr/bin/node"));
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("dsh-tui".into(), bin.join("dsh-tui"));
+    f.host
+        .which_override
+        .lock()
+        .unwrap()
+        .insert("dst".into(), bin.join("dst"));
+    *f.host.capture_hook.lock().unwrap() = Some(Arc::new(|_cmd, args, _cwd, _env| {
+        if args.first().map(String::as_str) == Some("view") {
+            Ok(json!({"name": CORE, "version": "0.3.0-rc.1", "description": "core", "peerDependencies": {}}).to_string())
+        } else if args.first().map(String::as_str) == Some("--version") {
+            Ok("v24.0.0\n".into())
+        } else {
+            Err(RunError::Failed("unexpected capture".into()))
+        }
+    }));
+
+    let info = f.manager.version_info(CORE, "0.3.0-rc.1").unwrap();
+    let compat = info.tui_compat.expect("tui_compat populated for CORE");
+    assert_eq!(compat.version.as_deref(), Some("0.21.0"));
+    assert_eq!(compat.status, RangeStatus::Match);
+    assert_eq!(compat.checks.len(), 1);
+    assert_eq!(compat.checks[0].range, ">=0.2.0");
+}
+
