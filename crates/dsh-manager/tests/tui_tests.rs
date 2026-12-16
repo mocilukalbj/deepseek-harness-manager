@@ -199,11 +199,15 @@ fn base_shared_report() -> SharedConfigStatusReport {
                 source: "web".into(),
                 id: Some("llm-pi-ai".into()),
                 name: Some("@deepseek-ai/dsh-llm-pi-ai".into()),
+                is_insert: false,
+                insert_ids: vec![],
             },
             SharedConfigEntryInfo {
                 source: "dsh-tui".into(),
                 id: Some("llm-pi-ai".into()),
                 name: Some("@deepseek-ai/dsh-llm-pi-ai".into()),
+                is_insert: false,
+                insert_ids: vec![],
             },
         ],
         drift_ids: vec![],
@@ -1717,5 +1721,52 @@ fn shared_expanded_diff_keeps_id_summary_line_visible() {
     let screen = render_to_string(&mut app, 140, 42);
     assert!(screen.contains("条目 id"), "summary line missing:\n{screen}");
     assert!(screen.contains("仅 web: w1, w2, w3") || screen.contains("仅 web"));
+}
+
+#[test]
+fn shared_panel_shows_insert_entries() {
+    let mut app = App::new(None);
+    let inv = base_inventory();
+    let tui = base_tui_inventory();
+    let mut shared = base_shared_report();
+    shared.status = SharedConfigStatus::UnifiedWithDrift;
+    shared.shared_exists = true;
+    shared.shared_count = 3;
+    shared.web_count = 2;
+    shared.drift_ids = vec!["mcp-github".into()];
+    shared.entries = vec![
+        SharedConfigEntryInfo {
+            source: "shared".into(),
+            id: None,
+            name: None,
+            is_insert: true,
+            insert_ids: vec!["mcp-github".into(), "mcp-other".into()],
+        },
+        SharedConfigEntryInfo {
+            source: "shared".into(),
+            id: Some("grp".into()),
+            name: None,
+            is_insert: true,
+            insert_ids: vec!["child".into()],
+        },
+        SharedConfigEntryInfo {
+            source: "web".into(),
+            id: None,
+            name: None,
+            is_insert: true,
+            insert_ids: vec!["mcp-github".into()],
+        },
+    ];
+    init_app(&mut app, &inv, &tui, &shared);
+    app.switch_tab(Tab::Plugins);
+    app.shared_expanded = true;
+
+    // Root inserts render by nested ids, group inserts by target
+    // group; neither shows the placeholder for a missing top id.
+    let screen = render_to_string(&mut app, 140, 42);
+    assert!(screen.contains("insert: mcp-github, mcp-other"), "{screen}");
+    assert!(screen.contains("insert→grp: child"), "{screen}");
+    assert!(screen.contains("漂移条目: mcp-github"), "{screen}");
+    assert!(!screen.contains("<无 id>"), "{screen}");
 }
 

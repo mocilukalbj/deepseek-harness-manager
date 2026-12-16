@@ -40,6 +40,24 @@ pub struct YamlBlock {
     pub raw: String,
     pub id: Option<String>,
     pub name: Option<String>,
+    /// True when the item carries a top-level `insert:` sequence
+    /// (Cordis insert patch). Such items may omit the top-level `id`
+    /// (root insert) or carry one naming the target group.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_insert: bool,
+    /// Ids of the nested items inside the `insert:` sequence, in
+    /// source order. Empty for non-insert items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub insert_ids: Vec<String>,
+    /// True when the top-level `insert:` carries an inline value
+    /// other than empty or `[]` (a scalar or flow sequence). Such
+    /// blocks cannot be merged safely; validation rejects them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub insert_value_invalid: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -105,53 +123,292 @@ fn yaml_scalar(raw: &str) -> String {
     unquoted.trim().to_string()
 }
 
-/// Extract `id`/`name` from the item's own mapping level only.
-fn block_id_name(raw: &str) -> (Option<String>, Option<String>) {
-    let mut id = None;
-    let mut name = None;
-    let mut key_indent: Option<usize> = None;
-    for (index, line) in raw.lines().enumerate() {
-        // On the first line ("- id: ...") the key column counts the dash,
-        // so it aligns with the two-space indent of following key lines.
-        let (trimmed, indent) = if index == 0 && line.starts_with('-') {
-            let after_dash = &line[1..];
-            let spaces = after_dash.len() - after_dash.trim_start_matches(' ').len();
-            (&after_dash[spaces..], 1 + spaces)
-        } else {
-            let t = line.trim_start_matches(' ');
-            (t, line.len() - t.len())
-        };
+/// Split a sequence-item line into `(dash_indent, key_column, rest)`,
+/// where `rest` is the text after the dash and following spaces and
+/// `key_column` is where the item's first key starts.
+fn dash_line_info(content: &str) -> Option<(usize, usize, &str)> {
+    let indent = content.len() - content.trim_start_matches(' ').len();
+    let rest = &content[indent..];
+    if rest == "-" {
+        return Some((indent, indent + 1, ""));
+    }
+    let after = rest.strip_prefix("- ")?;
+    let spaces = after.len() - after.trim_start_matches(' ').len();
+    Some((indent, indent + 2 + spaces, &after[spaces..]))
+}
+
+/// Dash indent of a nested item's first line.
+fn sub_dash_indent(raw: &str) -> Option<usize> {
+    raw.lines()
+        .next()
+        .and_then(dash_line_info)
+        .map(|(indent, _, _)| indent)
+}
+
+fn plain_line_info(content: &str) -> (usize, &str) {
+    let indent = content.len() - content.trim_start_matches(' ').len();
+    (indent, &content[indent..])
+}
+
+/// Effective `(indent, text)` of a line for key matching: sequence
+/// dashes are counted so `- id: x` and the following `  id: x` keys
+/// share the same column.
+fn effective_line(content: &str) -> (usize, &str) {
+    match dash_line_info(content) {
+        Some((_, key_column, rest)) => (key_column, rest),
+        None => plain_line_info(content),
+    }
+}
+
+fn is_key_charset(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Top-level mapping key column of a block: from the first dash line
+/// when it carries a key, otherwise from the first key line.
+fn block_key_column(lines: &[&str]) -> Option<usize> {
+    for (index, line) in lines.iter().enumerate() {
+        let (indent, trimmed) = effective_line(line);
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        match key_indent {
-            None => key_indent = Some(indent),
-            Some(expected) if indent != expected => continue,
-            _ => {}
+        // A nested dash line never sets the top column.
+        if index > 0 && dash_line_info(line).is_some() {
+            continue;
+        }
+        return Some(indent);
+    }
+    None
+}
+
+#[derive(Debug, Default)]
+struct BlockMeta {
+    id: Option<String>,
+    name: Option<String>,
+    is_insert: bool,
+    insert_value_invalid: bool,
+}
+
+/// Inline value text after `key:`, with any trailing ` #...`
+/// comment stripped.
+fn inline_value(value: &str) -> &str {
+    let v = match value.find(" #") {
+        Some(idx) => &value[..idx],
+        None => value,
+    };
+    v.trim()
+}
+
+/// Extract `id`/`name` and `insert` presence from the item's own
+/// mapping level only (nested items under `insert:` are ignored here).
+fn block_meta(raw: &str) -> BlockMeta {
+    let lines: Vec<&str> = raw.lines().collect();
+    let Some(key_indent) = block_key_column(&lines) else {
+        return BlockMeta::default();
+    };
+    let mut meta = BlockMeta::default();
+    for (index, line) in lines.iter().enumerate() {
+        // Nested sequence items belong to a child mapping, not this one.
+        if index > 0 && dash_line_info(line).is_some() {
+            continue;
+        }
+        let (indent, trimmed) = effective_line(line);
+        if indent != key_indent || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
         }
         let Some((key, value)) = trimmed.split_once(':') else {
             continue;
         };
         let key = key.trim();
-        if !key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        {
+        if !is_key_charset(key) {
             continue;
         }
-        let slot = match key {
-            "id" => &mut id,
-            "name" => &mut name,
-            _ => continue,
+        match key {
+            "id" | "name" => {
+                let slot = if key == "id" {
+                    &mut meta.id
+                } else {
+                    &mut meta.name
+                };
+                if slot.is_none() {
+                    let parsed = yaml_scalar(value);
+                    if !parsed.is_empty() {
+                        *slot = Some(parsed);
+                    }
+                }
+            }
+            "insert" => {
+                meta.is_insert = true;
+                let value = inline_value(value);
+                if !value.is_empty() && value != "[]" {
+                    meta.insert_value_invalid = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    meta
+}
+
+/// One nested item of an `insert:` sequence: its extracted `id`
+/// (when present) and its exact source slice.
+#[derive(Debug, Clone)]
+struct InsertSubBlock {
+    id: Option<String>,
+    raw: String,
+}
+
+/// An insert block sliced into header lines (everything before the
+/// first nested item, including the `insert:` key line), the nested
+/// items, and any trailing top-level lines after the nested items.
+/// Header + subs + trailer always reassemble the original raw text.
+#[derive(Debug, Default)]
+struct InsertParts {
+    header: String,
+    subs: Vec<InsertSubBlock>,
+    trailer: String,
+}
+
+fn sub_block_id(raw: &str) -> Option<String> {
+    let lines: Vec<&str> = raw.lines().collect();
+    let Some(sub_key_column) = block_key_column(&lines) else {
+        return None;
+    };
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 && dash_line_info(line).is_some() {
+            continue;
+        }
+        let (indent, trimmed) = effective_line(line);
+        if indent != sub_key_column {
+            continue;
+        }
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = trimmed.split_once(':') else {
+            continue;
         };
-        if slot.is_none() {
+        if key.trim() == "id" {
             let parsed = yaml_scalar(value);
             if !parsed.is_empty() {
-                *slot = Some(parsed);
+                return Some(parsed);
             }
         }
     }
-    (id, name)
+    None
+}
+
+/// Slice an insert block at its nested sequence items. Items are the
+/// dash lines indented past the top level that follow the top-level
+/// `insert:` key; deeper dash lines stay inside their parent item.
+fn split_insert_block(raw: &str) -> InsertParts {
+    let lines: Vec<&str> = raw.split_inclusive('\n').collect();
+    let stripped: Vec<&str> = lines
+        .iter()
+        .map(|l| l.trim_end_matches(['\n', '\r']))
+        .collect();
+    let key_indent = block_key_column(&stripped);
+    let mut parts = InsertParts::default();
+    let mut seen_insert_key = false;
+    let mut nested_indent: Option<usize> = None;
+    let mut current: Option<String> = None;
+    let mut in_trailer = false;
+
+    let finish_sub = |parts: &mut InsertParts, current: &mut Option<String>| {
+        if let Some(done) = current.take() {
+            let id = sub_block_id(&done);
+            parts.subs.push(InsertSubBlock { id, raw: done });
+        }
+    };
+
+    for (index, line) in lines.iter().enumerate() {
+        let content = stripped[index];
+        let trimmed = content.trim();
+        let blank_or_comment = trimmed.is_empty() || trimmed.starts_with('#');
+        let dash = dash_line_info(content);
+
+        if current.is_none() && !in_trailer {
+            // Header phase: collect lines until the first nested item.
+            if seen_insert_key {
+                if let Some((indent, _, _)) = dash.filter(|(indent, _, _)| *indent > 0) {
+                    if nested_indent.is_none() {
+                        nested_indent = Some(indent);
+                    }
+                    if Some(indent) == nested_indent {
+                        current = Some((*line).to_string());
+                        continue;
+                    }
+                }
+                // The next top-level key before any nested item ends
+                // the insert sequence; a list under that key belongs
+                // to the following key, never to `insert:`.
+                if !blank_or_comment && dash.is_none() {
+                    let (indent, _) = plain_line_info(content);
+                    if key_indent.is_some_and(|k| indent <= k) {
+                        in_trailer = true;
+                        parts.trailer.push_str(line);
+                        continue;
+                    }
+                }
+            }
+            parts.header.push_str(line);
+            // Detect the top-level `insert:` key on this line. Only
+            // an empty inline value starts a block sequence worth
+            // scanning: `[]` is already a complete empty flow
+            // sequence, and any other inline value is not scanned
+            // for nested items at all.
+            let is_nested_dash = index > 0 && dash.is_some();
+            if !is_nested_dash {
+                let (indent, text) = effective_line(content);
+                if Some(indent) == key_indent && !blank_or_comment {
+                    if let Some((key, value)) = text.split_once(':') {
+                        if key.trim() == "insert" && inline_value(value).is_empty() {
+                            seen_insert_key = true;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+
+        if in_trailer {
+            parts.trailer.push_str(line);
+            continue;
+        }
+
+        // Inside the nested sequence.
+        if let Some((indent, _, _)) = dash {
+            if Some(indent) == nested_indent {
+                finish_sub(&mut parts, &mut current);
+                current = Some((*line).to_string());
+                continue;
+            }
+        }
+        let (indent, _) = plain_line_info(content);
+        if !blank_or_comment && key_indent.is_some_and(|k| indent <= k) {
+            // A fresh top-level key ends the nested sequence.
+            finish_sub(&mut parts, &mut current);
+            in_trailer = true;
+            parts.trailer.push_str(line);
+            continue;
+        }
+        current
+            .as_mut()
+            .expect("current sub block")
+            .push_str(line);
+    }
+    finish_sub(&mut parts, &mut current);
+    parts
+}
+
+fn push_line(out: &mut String, text: &str) {
+    out.push_str(text);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
 }
 
 /// Parse a top-level YAML sequence patch without reflowing any block.
@@ -216,8 +473,24 @@ pub fn parse_patch(text: &str) -> Result<ParsedPatch, String> {
     let blocks = block_raws
         .into_iter()
         .map(|raw| {
-            let (id, name) = block_id_name(&raw);
-            YamlBlock { raw, id, name }
+            let meta = block_meta(&raw);
+            let insert_ids = if meta.is_insert {
+                split_insert_block(&raw)
+                    .subs
+                    .iter()
+                    .filter_map(|sub| sub.id.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            YamlBlock {
+                raw,
+                id: meta.id,
+                name: meta.name,
+                is_insert: meta.is_insert,
+                insert_ids,
+                insert_value_invalid: meta.insert_value_invalid,
+            }
         })
         .collect();
     Ok(ParsedPatch { header, blocks })
@@ -311,6 +584,13 @@ pub struct SharedConfigEntryInfo {
     pub source: String,
     pub id: Option<String>,
     pub name: Option<String>,
+    /// True for Cordis `insert:` blocks; `id` then names the target
+    /// group (None for a root insert) and `insert_ids` lists the
+    /// nested item ids being inserted.
+    #[serde(default)]
+    pub is_insert: bool,
+    #[serde(default)]
+    pub insert_ids: Vec<String>,
 }
 
 /// Detection result. Exposes only ids, names, counts and drift markers;
@@ -332,15 +612,80 @@ pub struct SharedConfigStatusReport {
     pub only_in_tui: Vec<String>,
 }
 
-fn block_map(parsed: &ParsedPatch) -> HashMap<String, String> {
-    // Blocks without an id are keyed by their exact raw text so drift
-    // comparison stays lossless; only real ids surface in drift reports.
-    let mut map = HashMap::new();
+/// Identity of one logical entry for drift comparison. Non-insert
+/// blocks key on their top-level id; insert blocks key per nested
+/// item on (target group, nested id) so partial overlaps compare per
+/// item. Entries that cannot be named key on their exact raw text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum EntryKey {
+    Id(String),
+    Insert(Option<String>, String),
+    Raw(String),
+}
+
+#[derive(Debug, Clone)]
+struct FlatEntry {
+    key: EntryKey,
+    raw: String,
+    /// Name surfaced in drift / only-in reports, when the entry has one.
+    name: Option<String>,
+}
+
+fn flatten_blocks(parsed: &ParsedPatch) -> Vec<FlatEntry> {
+    let mut out = Vec::new();
     for block in &parsed.blocks {
-        let key = block.id.clone().unwrap_or_else(|| block.raw.clone());
-        map.insert(key, block.raw.clone());
+        if block.is_insert {
+            let parts = split_insert_block(&block.raw);
+            if parts.subs.is_empty() {
+                let name = block.id.as_ref().map(|id| format!("insert:{id}"));
+                out.push(FlatEntry {
+                    key: EntryKey::Raw(block.raw.clone()),
+                    raw: block.raw.clone(),
+                    name,
+                });
+                continue;
+            }
+            let last = parts.subs.len() - 1;
+            for (index, sub) in parts.subs.iter().enumerate() {
+                let mut raw = sub.raw.clone();
+                if index == last {
+                    raw.push_str(&parts.trailer);
+                }
+                match &sub.id {
+                    Some(nested_id) => out.push(FlatEntry {
+                        key: EntryKey::Insert(block.id.clone(), nested_id.clone()),
+                        raw,
+                        name: Some(nested_id.clone()),
+                    }),
+                    None => out.push(FlatEntry {
+                        key: EntryKey::Raw(raw.clone()),
+                        raw,
+                        name: None,
+                    }),
+                }
+            }
+        } else if let Some(id) = &block.id {
+            out.push(FlatEntry {
+                key: EntryKey::Id(id.clone()),
+                raw: block.raw.clone(),
+                name: Some(id.clone()),
+            });
+        } else {
+            out.push(FlatEntry {
+                key: EntryKey::Raw(block.raw.clone()),
+                raw: block.raw.clone(),
+                name: None,
+            });
+        }
     }
-    map
+    out
+}
+
+fn entry_map(parsed: &ParsedPatch) -> HashMap<EntryKey, String> {
+    flatten_blocks(parsed)
+        .into_iter()
+        .map(|entry| (entry.key, entry.raw))
+        .collect()
 }
 
 fn clean_header(header: &str, has_blocks: bool) -> String {
@@ -363,17 +708,69 @@ fn clean_header(header: &str, has_blocks: bool) -> String {
 /// and unconflicted shared blocks are kept verbatim. Header comes
 /// from the shared file; `[]` lines are stripped when blocks exist.
 fn merge_shared_with_local(shared: &ParsedPatch, local: &ParsedPatch) -> String {
+    // Local non-insert blocks win on same-id conflicts.
     let mut local_by_id: HashMap<String, &YamlBlock> = HashMap::new();
     for block in &local.blocks {
-        if let Some(id) = &block.id {
-            local_by_id.insert(id.clone(), block);
+        if !block.is_insert {
+            if let Some(id) = &block.id {
+                local_by_id.insert(id.clone(), block);
+            }
         }
     }
     let shared_ids: HashSet<&str> = shared
         .blocks
         .iter()
+        .filter(|b| !b.is_insert)
         .filter_map(|b| b.id.as_deref())
         .collect();
+
+    // Local insert sub-entries as
+    // (target group, nested id, raw slice, block index, sub index),
+    // matched against shared insert blocks one item at a time.
+    let mut local_subs: Vec<(Option<String>, Option<String>, String, usize, usize)> =
+        Vec::new();
+    let mut local_insert_parts: Vec<(usize, InsertParts)> = Vec::new();
+    for (block_idx, block) in local.blocks.iter().enumerate() {
+        if !block.is_insert {
+            continue;
+        }
+        let parts = split_insert_block(&block.raw);
+        for (sub_idx, sub) in parts.subs.iter().enumerate() {
+            local_subs.push((
+                block.id.clone(),
+                sub.id.clone(),
+                sub.raw.clone(),
+                block_idx,
+                sub_idx,
+            ));
+        }
+        local_insert_parts.push((block_idx, parts));
+    }
+    let mut consumed: HashSet<(usize, usize)> = HashSet::new();
+    // Local sub-entries that override a shared sub-entry but use a
+    // different dash indent. Splicing them into the shared block
+    // would produce invalid YAML, so the shared sub-entry is dropped
+    // and these stay unconsumed to be appended later as part of
+    // their own local block, at their original indentation.
+    let mut released: HashSet<(usize, usize)> = HashSet::new();
+
+    // What the shared file already inserts, per target group.
+    let mut shared_insert_keys: HashSet<(Option<String>, String)> = HashSet::new();
+    let mut shared_insert_sub_raws: HashSet<(Option<String>, String)> = HashSet::new();
+    let mut shared_insert_block_raws: HashSet<String> = HashSet::new();
+    for block in &shared.blocks {
+        if !block.is_insert {
+            continue;
+        }
+        shared_insert_block_raws.insert(block.raw.clone());
+        let parts = split_insert_block(&block.raw);
+        for sub in &parts.subs {
+            shared_insert_sub_raws.insert((block.id.clone(), sub.raw.clone()));
+            if let Some(nested_id) = &sub.id {
+                shared_insert_keys.insert((block.id.clone(), nested_id.clone()));
+            }
+        }
+    }
 
     let mut out = clean_header(&shared.header, true);
     let mut push_block = |raw: &str| {
@@ -383,18 +780,140 @@ fn merge_shared_with_local(shared: &ParsedPatch, local: &ParsedPatch) -> String 
         }
     };
     for block in &shared.blocks {
+        if block.is_insert {
+            let parts = split_insert_block(&block.raw);
+            if parts.subs.is_empty() {
+                push_block(&block.raw);
+                continue;
+            }
+            let target = block.id.clone();
+            let shared_indent = parts.subs.first().and_then(|s| sub_dash_indent(&s.raw));
+            let mut merged = parts.header.clone();
+            let mut modified = false;
+            let mut kept_any = false;
+            for sub in &parts.subs {
+                let mut override_idx: Option<usize> = None;
+                for (idx, (local_target, local_id, local_raw, block_idx, sub_idx)) in
+                    local_subs.iter().enumerate()
+                {
+                    if consumed.contains(&(*block_idx, *sub_idx)) || *local_target != target {
+                        continue;
+                    }
+                    let matches = match (&sub.id, local_id) {
+                        (Some(shared_id), Some(local_id)) => shared_id == local_id,
+                        (None, None) => &sub.raw == local_raw,
+                        _ => false,
+                    };
+                    if matches {
+                        override_idx = Some(idx);
+                        break;
+                    }
+                }
+                match override_idx {
+                    Some(idx) => {
+                        let (_, _, local_raw, block_idx, sub_idx) = &local_subs[idx];
+                        modified = true;
+                        if sub_dash_indent(local_raw) == shared_indent {
+                            // Same indentation: replace in place.
+                            consumed.insert((*block_idx, *sub_idx));
+                            push_line(&mut merged, local_raw);
+                            kept_any = true;
+                        } else {
+                            // Different indentation: splicing the
+                            // local slice into this block would break
+                            // the YAML. Drop the shared sub-entry and
+                            // leave the local one unconsumed so the
+                            // append pass below emits it verbatim as
+                            // part of its own local block.
+                            released.insert((*block_idx, *sub_idx));
+                        }
+                    }
+                    None => {
+                        push_line(&mut merged, &sub.raw);
+                        kept_any = true;
+                    }
+                }
+            }
+            if !modified {
+                push_block(&block.raw);
+            } else if kept_any {
+                if !parts.trailer.is_empty() {
+                    push_line(&mut merged, &parts.trailer);
+                }
+                push_block(&merged);
+            }
+            // Modified with nothing kept: emit nothing. A bare
+            // `- insert:` header with no items must never survive.
+            continue;
+        }
         match block.id.as_deref().and_then(|id| local_by_id.get(id)) {
             Some(local_block) => push_block(&local_block.raw),
             None => push_block(&block.raw),
         }
     }
-    for block in &local.blocks {
-        let append = match block.id.as_deref() {
-            Some(id) => !shared_ids.contains(id),
-            None => true,
+    for (block_idx, block) in local.blocks.iter().enumerate() {
+        if !block.is_insert {
+            let append = match block.id.as_deref() {
+                Some(id) => !shared_ids.contains(id),
+                None => true,
+            };
+            if append {
+                push_block(&block.raw);
+            }
+            continue;
+        }
+        let Some(parts) = local_insert_parts
+            .iter()
+            .find(|(idx, _)| *idx == block_idx)
+            .map(|(_, parts)| parts)
+        else {
+            continue;
         };
-        if append {
+        if parts.subs.is_empty() {
+            if !shared_insert_block_raws.contains(&block.raw) {
+                push_block(&block.raw);
+            }
+            continue;
+        }
+        let target = block.id.clone();
+        let kept: Vec<&InsertSubBlock> = parts
+            .subs
+            .iter()
+            .enumerate()
+            .filter(|(sub_idx, sub)| {
+                if consumed.contains(&(block_idx, *sub_idx)) {
+                    return false;
+                }
+                // Released overrides (different dash indent than the
+                // shared block they replace) are appended verbatim
+                // even though their nested id exists in the shared
+                // file; the shared copy was dropped above.
+                if released.contains(&(block_idx, *sub_idx)) {
+                    return true;
+                }
+                match &sub.id {
+                    Some(nested_id) => {
+                        !shared_insert_keys.contains(&(target.clone(), nested_id.clone()))
+                    }
+                    None => !shared_insert_sub_raws.contains(&(target.clone(), sub.raw.clone())),
+                }
+            })
+            .map(|(_, sub)| sub)
+            .collect();
+        if kept.is_empty() {
+            continue;
+        }
+        if kept.len() == parts.subs.len() {
             push_block(&block.raw);
+        } else {
+            let mut buf = parts.header.clone();
+            for sub in &kept {
+                push_line(&mut buf, &sub.raw);
+            }
+            if !parts.trailer.is_empty() {
+                push_line(&mut buf, &parts.trailer);
+            }
+            push_block(&buf);
         }
     }
     out
@@ -402,7 +921,31 @@ fn merge_shared_with_local(shared: &ParsedPatch, local: &ParsedPatch) -> String 
 
 fn validate_mergeable(parsed: &ParsedPatch, label: &str) -> Result<(), String> {
     let mut seen = HashSet::new();
+    // Nested ids already inserted per target group (None = root).
+    let mut seen_inserted: HashMap<Option<String>, HashSet<String>> = HashMap::new();
     for block in &parsed.blocks {
+        if block.is_insert {
+            // An inline insert value other than empty/`[]` (scalar or
+            // flow sequence) cannot be merged item by item; fail
+            // closed instead of guessing at its meaning.
+            if block.insert_value_invalid {
+                return Err(format!(
+                    "{label}存在值非法的 insert 条目（仅允许空序列或 []），拒绝合并。"
+                ));
+            }
+            // Insert blocks may omit the top-level id (root insert) or
+            // repeat a group id that also has an override block. Only
+            // duplicate nested ids for the same target are rejected.
+            let inserted = seen_inserted.entry(block.id.clone()).or_default();
+            for nested_id in &block.insert_ids {
+                if !inserted.insert(nested_id.clone()) {
+                    return Err(format!(
+                        "{label}存在重复 insert id 的条目，拒绝合并。"
+                    ));
+                }
+            }
+            continue;
+        }
         let Some(id) = &block.id else {
             return Err(format!("{label}存在缺少 id 的条目，拒绝合并。"));
         };
@@ -456,59 +999,54 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     source: source.to_string(),
                     id: block.id.clone(),
                     name: block.name.clone(),
+                    is_insert: block.is_insert,
+                    insert_ids: block.insert_ids.clone(),
                 });
             }
         }
 
-        let id_set = |parsed: &ParsedPatch| -> HashSet<String> {
-            parsed
-                .blocks
-                .iter()
-                .filter_map(|b| b.id.clone())
-                .collect()
-        };
-        let shared_ids = id_set(shared_ref);
-        let web_ids = id_set(web_ref);
-        let tui_ids = id_set(tui_ref);
         let sorted = |mut ids: Vec<String>| {
             ids.sort();
             ids.dedup();
             ids
         };
-        let only_in_shared = sorted(
-            shared_ids
-                .iter()
-                .filter(|id| !web_ids.contains(*id) && !tui_ids.contains(*id))
-                .cloned()
-                .collect(),
-        );
-        let only_in_web = sorted(
-            web_ids
-                .iter()
-                .filter(|id| !shared_ids.contains(*id) && !tui_ids.contains(*id))
-                .cloned()
-                .collect(),
-        );
-        let only_in_tui = sorted(
-            tui_ids
-                .iter()
-                .filter(|id| !shared_ids.contains(*id) && !web_ids.contains(*id))
-                .cloned()
-                .collect(),
-        );
+        // Logical entries (insert blocks flattened per nested item)
+        // drive the only-in and drift comparisons; report names come
+        // from the entries themselves, never from config values.
+        let flat = |parsed: &ParsedPatch| -> Vec<FlatEntry> { flatten_blocks(parsed) };
+        let shared_flat = flat(shared_ref);
+        let web_flat = flat(web_ref);
+        let tui_flat = flat(tui_ref);
+        let key_set = |entries: &[FlatEntry]| -> HashSet<EntryKey> {
+            entries.iter().map(|e| e.key.clone()).collect()
+        };
+        let shared_keys = key_set(&shared_flat);
+        let web_keys = key_set(&web_flat);
+        let tui_keys = key_set(&tui_flat);
+        let names_only_in = |entries: &[FlatEntry], others: &[&HashSet<EntryKey>]| {
+            sorted(
+                entries
+                    .iter()
+                    .filter(|e| others.iter().all(|set| !set.contains(&e.key)))
+                    .filter_map(|e| e.name.clone())
+                    .collect(),
+            )
+        };
+        let only_in_shared = names_only_in(&shared_flat, &[&web_keys, &tui_keys]);
+        let only_in_web = names_only_in(&web_flat, &[&shared_keys, &tui_keys]);
+        let only_in_tui = names_only_in(&tui_flat, &[&shared_keys, &web_keys]);
 
-        let shared_map = block_map(shared_ref);
+        let shared_map = entry_map(shared_ref);
         let mut drift = HashSet::new();
         let mut has_drift = false;
-        for parsed in [web_ref, tui_ref] {
-            for block in &parsed.blocks {
-                let key = block.id.clone().unwrap_or_else(|| block.raw.clone());
-                match shared_map.get(&key) {
-                    Some(shared_raw) if *shared_raw == block.raw => {}
+        for entries in [&web_flat, &tui_flat] {
+            for entry in entries.iter() {
+                match shared_map.get(&entry.key) {
+                    Some(shared_raw) if *shared_raw == entry.raw => {}
                     _ => {
                         has_drift = true;
-                        if let Some(id) = &block.id {
-                            drift.insert(id.clone());
+                        if let Some(name) = &entry.name {
+                            drift.insert(name.clone());
                         }
                     }
                 }
@@ -548,8 +1086,6 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         &self,
         priority: ProfileConfigPriority,
     ) -> Result<ActionMessage, String> {
-        self.stop_normal()?;
-
         let shared_path = self.shared_patch_path();
         let web_path = self.profile_patch_path(WEB_PROFILE)?;
         let tui_path = self.profile_patch_path(TUI_PROFILE)?;
@@ -563,6 +1099,10 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         if let Some(p) = &tui {
             validate_mergeable(p, "dsh-tui profile 补丁")?;
         }
+
+        // Every read, parse and validation passed; only now stop the
+        // normal backend so a rejected merge never disturbs it.
+        self.stop_normal()?;
 
         let empty = ParsedPatch::default();
         let shared_ref = shared.as_ref().unwrap_or(&empty);
@@ -585,30 +1125,70 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             }
         }
 
-        let raw_map = |parsed: &ParsedPatch| -> HashMap<String, String> {
-            parsed
-                .blocks
-                .iter()
-                .filter_map(|b| b.id.clone().map(|id| (id, b.raw.clone())))
-                .collect()
-        };
-        let shared_map = raw_map(shared_ref);
-        let other_map = raw_map(other_parsed);
-        let priority_map = raw_map(priority_parsed);
-
-        let mut order: Vec<String> = Vec::new();
-        let mut seen = HashSet::new();
+        // Merge block by block in priority order (priority profile,
+        // other profile, existing shared). Non-insert blocks win by
+        // top-level id; insert blocks dedupe per nested item, so an
+        // identical insert from two sources survives once and a
+        // nested-id conflict keeps the higher-priority item while
+        // non-conflicting items from the other side still merge in.
+        let mut merged_blocks: Vec<String> = Vec::new();
+        let mut emitted_ids: HashSet<String> = HashSet::new();
+        let mut emitted_inserted: HashMap<Option<String>, HashSet<String>> = HashMap::new();
+        let mut emitted_insert_sub_raws: HashSet<(Option<String>, String)> = HashSet::new();
+        let mut emitted_insert_block_raws: HashSet<String> = HashSet::new();
         for parsed in [priority_parsed, other_parsed, shared_ref] {
             for block in &parsed.blocks {
-                if let Some(id) = &block.id {
-                    if seen.insert(id.clone()) {
-                        order.push(id.clone());
+                if !block.is_insert {
+                    let Some(id) = &block.id else {
+                        continue;
+                    };
+                    if emitted_ids.insert(id.clone()) {
+                        merged_blocks.push(block.raw.clone());
                     }
+                    continue;
+                }
+                let parts = split_insert_block(&block.raw);
+                if parts.subs.is_empty() {
+                    if emitted_insert_block_raws.insert(block.raw.clone()) {
+                        merged_blocks.push(block.raw.clone());
+                    }
+                    continue;
+                }
+                let target = block.id.clone();
+                let inserted = emitted_inserted.entry(target.clone()).or_default();
+                let mut kept: Vec<&InsertSubBlock> = Vec::new();
+                for sub in &parts.subs {
+                    let fresh = match &sub.id {
+                        Some(nested_id) => inserted.insert(nested_id.clone()),
+                        None => {
+                            emitted_insert_sub_raws.insert((target.clone(), sub.raw.clone()))
+                        }
+                    };
+                    if fresh {
+                        kept.push(sub);
+                    }
+                }
+                if kept.is_empty() {
+                    continue;
+                }
+                if kept.len() == parts.subs.len() {
+                    if emitted_insert_block_raws.insert(block.raw.clone()) {
+                        merged_blocks.push(block.raw.clone());
+                    }
+                } else {
+                    let mut buf = parts.header.clone();
+                    for sub in &kept {
+                        push_line(&mut buf, &sub.raw);
+                    }
+                    if !parts.trailer.is_empty() {
+                        push_line(&mut buf, &parts.trailer);
+                    }
+                    merged_blocks.push(buf);
                 }
             }
         }
 
-        let merged_count = order.len();
+        let merged_count = merged_blocks.len();
         let header = clean_header(&priority_parsed.header, !priority_parsed.blocks.is_empty());
         let header = if !header.trim().is_empty() {
             header
@@ -630,16 +1210,8 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         };
 
         let mut merged = header;
-        for id in &order {
-            let raw = priority_map
-                .get(id)
-                .or_else(|| other_map.get(id))
-                .or_else(|| shared_map.get(id))
-                .expect("merged id");
-            merged.push_str(raw);
-            if !merged.ends_with('\n') {
-                merged.push('\n');
-            }
+        for raw in &merged_blocks {
+            push_line(&mut merged, raw);
         }
         if merged_count == 0 {
             // A comment-only file parses as YAML null, not an empty
@@ -669,10 +1241,6 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
     }
 
     pub fn split_profile_config(&self) -> Result<ActionMessage, String> {
-        // Splitting rewrites live config files; stop the normal
-        // backend first (same guard as unify).
-        self.stop_normal()?;
-
         let shared_path = self.shared_patch_path();
         let shared_text = fs::read_to_string(&shared_path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
@@ -690,6 +1258,16 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         let status = self.shared_config_status()?;
         let has_drift = status.status == SharedConfigStatus::UnifiedWithDrift;
 
+        let mut local_patches: HashMap<&str, Option<ParsedPatch>> = HashMap::new();
+        for profile in [WEB_PROFILE, TUI_PROFILE] {
+            let path = self.profile_patch_path(profile)?;
+            local_patches.insert(profile, read_patch_file(&path)?);
+        }
+
+        // Splitting rewrites live config files; stop the normal
+        // backend only after every read and parse above succeeded.
+        self.stop_normal()?;
+
         // Back up every non-empty file we are about to overwrite:
         // the shared file and any existing non-empty profile patch.
         let timestamp = now_timestamp();
@@ -697,10 +1275,8 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         if !shared_text.is_empty() {
             backups.push(backup_private_file(&shared_path, &timestamp)?);
         }
-        let mut local_patches: HashMap<&str, Option<ParsedPatch>> = HashMap::new();
         for profile in [WEB_PROFILE, TUI_PROFILE] {
             let path = self.profile_patch_path(profile)?;
-            local_patches.insert(profile, read_patch_file(&path)?);
             if path.is_file() {
                 let content = fs::read(&path)
                     .map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
@@ -906,6 +1482,134 @@ mod tests {
         assert_eq!(parsed.blocks[1].id.as_deref(), Some("second"));
         assert_eq!(parsed.blocks[1].name.as_deref(), Some("Second"));
         assert_eq!(parsed.render(), text);
+    }
+
+    #[test]
+    fn root_insert_block_parses_without_top_id() {
+        let text = "- insert:\n    - id: mcp-github\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        token: secret # keep\n    - id: mcp-other\n      handler: !!js function() { return 1; }\n- id: alpha\n  value: 1\n";
+        let parsed = parse_patch(text).unwrap();
+        assert_eq!(parsed.blocks.len(), 2);
+        let insert = &parsed.blocks[0];
+        assert!(insert.is_insert);
+        assert_eq!(insert.id, None);
+        assert_eq!(insert.insert_ids, vec!["mcp-github", "mcp-other"]);
+        assert!(!parsed.blocks[1].is_insert);
+        assert_eq!(parsed.blocks[1].id.as_deref(), Some("alpha"));
+        assert_eq!(parsed.render(), text);
+    }
+
+    #[test]
+    fn group_insert_block_keeps_target_id_and_nested_ids() {
+        let text = "- id: grp\n  name: Group\n  insert:\n    - id: child\n      value: 1\n- id: grp\n  config:\n    enabled: true\n";
+        let parsed = parse_patch(text).unwrap();
+        assert_eq!(parsed.blocks.len(), 2);
+        assert!(parsed.blocks[0].is_insert);
+        assert_eq!(parsed.blocks[0].id.as_deref(), Some("grp"));
+        assert_eq!(parsed.blocks[0].name.as_deref(), Some("Group"));
+        assert_eq!(parsed.blocks[0].insert_ids, vec!["child"]);
+        assert!(!parsed.blocks[1].is_insert);
+        assert_eq!(parsed.blocks[1].id.as_deref(), Some("grp"));
+        assert_eq!(parsed.render(), text);
+    }
+
+    #[test]
+    fn nested_ids_never_leak_into_top_level_id() {
+        // A nested `id:` inside a plain block's child mapping must not
+        // satisfy the missing-top-id rule.
+        let parsed = parse_patch("- name: NoId\n  config:\n    id: nested-only\n").unwrap();
+        assert_eq!(parsed.blocks[0].id, None);
+        assert!(!parsed.blocks[0].is_insert);
+        assert!(validate_mergeable(&parsed, "web profile 补丁")
+            .unwrap_err()
+            .contains("缺少 id"));
+    }
+
+    #[test]
+    fn insert_edge_variants() {
+        // Nested items indented only to the parent key column.
+        let parsed =
+            parse_patch("- id: g\n  insert:\n  - id: x\n    value: 1\n").unwrap();
+        assert!(parsed.blocks[0].is_insert);
+        assert_eq!(parsed.blocks[0].id.as_deref(), Some("g"));
+        assert_eq!(parsed.blocks[0].insert_ids, vec!["x"]);
+
+        // Empty flow insert: still an insert block, no nested ids.
+        let parsed = parse_patch("- insert: []\n- id: alpha\n  value: 1\n").unwrap();
+        assert!(parsed.blocks[0].is_insert);
+        assert!(parsed.blocks[0].insert_ids.is_empty());
+        assert!(validate_mergeable(&parsed, "web profile 补丁").is_ok());
+
+        // Duplicate nested ids for the same target fail closed, but
+        // the same nested id under a different target is fine.
+        let dup = parse_patch(
+            "- insert:\n    - id: dup\n      value: 1\n- insert:\n    - id: dup\n      value: 2\n",
+        )
+        .unwrap();
+        assert!(validate_mergeable(&dup, "web profile 补丁")
+            .unwrap_err()
+            .contains("重复 insert id"));
+        let ok = parse_patch(
+            "- insert:\n    - id: same\n      value: 1\n- id: grp\n  insert:\n    - id: same\n      value: 2\n",
+        )
+        .unwrap();
+        assert!(validate_mergeable(&ok, "web profile 补丁").is_ok());
+    }
+
+    #[test]
+    fn insert_followed_by_other_key_does_not_swallow_its_list() {
+        // `[]` is a complete empty flow sequence: nothing after it
+        // may be scanned as insert items.
+        let parsed = parse_patch("- insert: []\n  other:\n    - id: fake\n").unwrap();
+        assert!(parsed.blocks[0].is_insert);
+        assert!(!parsed.blocks[0].insert_value_invalid);
+        assert!(parsed.blocks[0].insert_ids.is_empty(), "{:?}", parsed.blocks[0]);
+
+        // Empty inline value followed by the next top-level key: the
+        // scan stops at that key instead of eating its list.
+        let parsed = parse_patch("- insert:\n  other:\n    - id: fake\n").unwrap();
+        assert!(parsed.blocks[0].is_insert);
+        assert!(!parsed.blocks[0].insert_value_invalid);
+        assert!(parsed.blocks[0].insert_ids.is_empty(), "{:?}", parsed.blocks[0]);
+
+        // A trailing comment after `insert:` still counts as empty.
+        let parsed = parse_patch("- insert: # note\n    - id: real\n      value: 1\n").unwrap();
+        assert!(parsed.blocks[0].is_insert);
+        assert!(!parsed.blocks[0].insert_value_invalid);
+        assert_eq!(parsed.blocks[0].insert_ids, vec!["real"]);
+    }
+
+    #[test]
+    fn insert_inline_scalar_or_flow_value_is_invalid() {
+        for text in [
+            "- insert: not-a-list\n",
+            "- insert: [{id: a}]\n",
+            "- id: grp\n  insert: not-a-list\n",
+            "- insert: [{id: a}, {id: b}] # comment\n",
+        ] {
+            let parsed = parse_patch(text).unwrap();
+            assert!(parsed.blocks[0].is_insert, "{text}");
+            assert!(parsed.blocks[0].insert_value_invalid, "{text}");
+            let err = validate_mergeable(&parsed, "web profile 补丁").unwrap_err();
+            assert!(err.contains("insert"), "{text}: {err}");
+            assert!(err.contains("拒绝合并"), "{text}: {err}");
+        }
+    }
+
+    #[test]
+    fn split_insert_block_reassembles_and_slices_subs() {
+        let raw = "- id: grp\n  insert:\n    - id: a\n      value: 1\n    - id: b\n      value: 2\n  after: true\n";
+        let parts = split_insert_block(raw);
+        let mut joined = parts.header.clone();
+        for sub in &parts.subs {
+            joined.push_str(&sub.raw);
+        }
+        joined.push_str(&parts.trailer);
+        assert_eq!(joined, raw);
+        assert_eq!(parts.subs.len(), 2);
+        assert_eq!(parts.subs[0].id.as_deref(), Some("a"));
+        assert_eq!(parts.subs[1].id.as_deref(), Some("b"));
+        assert!(parts.header.contains("insert:"));
+        assert!(parts.trailer.contains("after: true"));
     }
 }
 

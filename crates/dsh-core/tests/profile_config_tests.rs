@@ -102,9 +102,33 @@ impl Drop for Fixture {
 const WEB_PATCH: &str = "# web header\n- id: alpha\n  name: Alpha\n  handler: !!js function() { return 'web'; } # keep me\n- id: shared-block\n  value: web-version\n";
 const TUI_PATCH: &str = "- id: shared-block\n  value: tui-version\n- id: gamma\n  name: Gamma\n  handler: !!js ({ enabled: true })\n";
 
+// Root insert block as found in real user profiles: nested items with
+// a secret-looking config value, a comment and a !!js handler.
+const WEB_INSERT_PATCH: &str = "# web header\n- insert:\n    - id: mcp-github\n      name: \"@deepseek-ai/dsh-mcp-client\"\n      config:\n        headers:\n          Authorization: Bearer WEB-SECRET-TOKEN\n      handler: !!js function() { return 'keep'; } # keep me\n    - id: mcp-other\n      value: other-web\n- id: alpha\n  value: web-version\n";
+
+fn streams_stopped_normal(f: &Fixture) -> bool {
+    f.host
+        .streams
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(cmd, args)| cmd == "systemctl" && args.iter().any(|a| a == "stop"))
+}
+
 fn seed_conflict(f: &Fixture) {
     f.write_patch("web", WEB_PATCH);
     f.write_patch("dsh-tui", TUI_PATCH);
+}
+
+// Shared insert block written with 4-space dash indent.
+const INDENTED_SHARED_WEB: &str = "- insert:\n    - id: a\n      value: shared-a\n    - id: b\n      value: shared-b\n- id: alpha\n  value: 1\n";
+
+fn seed_indented_shared(f: &Fixture) {
+    f.write_patch("web", INDENTED_SHARED_WEB);
+    f.write_patch("dsh-tui", "- id: gamma\n  value: 1\n");
+    f.manager
+        .unify_profile_config(ProfileConfigPriority::WebFirst)
+        .unwrap();
 }
 
 #[test]
@@ -194,6 +218,18 @@ fn unify_without_id_fails_closed() {
     let err = f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap_err();
     assert!(err.contains("缺少 id"), "{err}");
     assert!(!f.shared().exists());
+    // Validation failure must not stop the running normal backend.
+    assert!(!streams_stopped_normal(&f), "校验失败不应停止后端");
+}
+
+#[test]
+fn unify_duplicate_non_insert_id_fails_closed_without_stopping() {
+    let f = Fixture::new();
+    f.write_patch("web", "- id: alpha\n  value: 1\n- id: alpha\n  value: 2\n");
+    let err = f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap_err();
+    assert!(err.contains("重复 id"), "{err}");
+    assert!(!f.shared().exists());
+    assert!(!streams_stopped_normal(&f), "校验失败不应停止后端");
 }
 
 #[test]
@@ -217,6 +253,377 @@ fn drift_detection_and_separate_and_empty() {
     assert_eq!(drift.drift_ids, vec!["alpha".to_string()]);
     let serialized = serde_json::to_string(&drift).unwrap();
     assert!(!serialized.contains("sk-should-never"), "{serialized}");
+}
+
+#[test]
+fn parse_insert_blocks_through_public_api() {
+    let parsed = parse_patch(WEB_INSERT_PATCH).unwrap();
+    assert_eq!(parsed.blocks.len(), 2);
+    assert!(parsed.blocks[0].is_insert);
+    assert_eq!(parsed.blocks[0].id, None);
+    assert_eq!(parsed.blocks[0].insert_ids, vec!["mcp-github", "mcp-other"]);
+    assert_eq!(parsed.render(), WEB_INSERT_PATCH);
+
+    // Multiple root insert blocks in one file are legal.
+    let multi = "- insert:\n    - id: one\n      value: 1\n- insert:\n    - id: two\n      value: 2\n";
+    let parsed = parse_patch(multi).unwrap();
+    assert_eq!(parsed.blocks.len(), 2);
+    assert!(parsed.blocks.iter().all(|b| b.is_insert));
+    assert_eq!(parsed.blocks[1].insert_ids, vec!["two"]);
+}
+
+#[test]
+fn unify_root_insert_web_first_preserves_block() {
+    let f = Fixture::new();
+    f.write_patch("web", WEB_INSERT_PATCH);
+    f.write_patch("dsh-tui", TUI_PATCH);
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+
+    let shared_text = fs::read_to_string(f.shared()).unwrap();
+    // The whole insert block survives verbatim: secret config, !!js
+    // handler and trailing comment included.
+    assert!(shared_text.contains(WEB_INSERT_PATCH.split("# web header\n").nth(1).unwrap().trim_end_matches("- id: alpha\n  value: web-version\n")), "{shared_text}");
+    let shared = parse_patch(&shared_text).unwrap();
+    assert_eq!(shared.blocks.len(), 4);
+    assert!(shared.blocks[0].is_insert);
+    assert_eq!(shared.blocks[0].insert_ids, vec!["mcp-github", "mcp-other"]);
+    let ids: Vec<&str> = shared.blocks.iter().filter_map(|b| b.id.as_deref()).collect();
+    assert_eq!(ids, vec!["alpha", "shared-block", "gamma"]);
+
+    let status = f.manager.shared_config_status().unwrap();
+    assert_eq!(status.status, SharedConfigStatus::Unified);
+    assert_eq!(status.shared_count, 4);
+}
+
+#[test]
+fn unify_identical_insert_block_is_deduped() {
+    let f = Fixture::new();
+    let insert = "- insert:\n    - id: mcp-github\n      value: same\n";
+    f.write_patch("web", &format!("{insert}- id: alpha\n  value: web\n"));
+    f.write_patch("dsh-tui", &format!("{insert}- id: alpha\n  value: tui\n"));
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+
+    let shared_text = fs::read_to_string(f.shared()).unwrap();
+    assert_eq!(shared_text.matches("- insert:").count(), 1, "{shared_text}");
+    assert_eq!(shared_text.matches("mcp-github").count(), 1, "{shared_text}");
+    assert!(shared_text.contains("value: web"));
+    assert!(!shared_text.contains("value: tui"), "{shared_text}");
+}
+
+#[test]
+fn unify_conflicting_insert_nested_id_priority_wins() {
+    // WebFirst: web's mcp-github wins; tui's non-conflicting nested
+    // item still merges in as its own partial insert block.
+    let f = Fixture::new();
+    f.write_patch(
+        "web",
+        "- insert:\n    - id: mcp-github\n      value: insert-from-web\n- insert:\n    - id: mcp-web-only\n      value: web-only\n",
+    );
+    f.write_patch(
+        "dsh-tui",
+        "- insert:\n    - id: mcp-github\n      value: insert-from-tui\n    - id: mcp-tui-only\n      value: tui-only\n",
+    );
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+    let shared_text = fs::read_to_string(f.shared()).unwrap();
+    assert!(shared_text.contains("insert-from-web"), "{shared_text}");
+    assert!(!shared_text.contains("insert-from-tui"), "{shared_text}");
+    assert!(shared_text.contains("mcp-web-only"), "{shared_text}");
+    assert!(shared_text.contains("mcp-tui-only"), "{shared_text}");
+    assert_eq!(shared_text.matches("mcp-github").count(), 1, "{shared_text}");
+    let shared = parse_patch(&shared_text).unwrap();
+    let nested: Vec<&str> = shared.blocks.iter().flat_map(|b| b.insert_ids.iter().map(|s| s.as_str())).collect();
+    assert_eq!(nested, vec!["mcp-github", "mcp-web-only", "mcp-tui-only"]);
+
+    // TuiFirst flips the nested-id conflict winner.
+    let f = Fixture::new();
+    f.write_patch(
+        "web",
+        "- insert:\n    - id: mcp-github\n      value: insert-from-web\n",
+    );
+    f.write_patch(
+        "dsh-tui",
+        "- insert:\n    - id: mcp-github\n      value: insert-from-tui\n",
+    );
+    f.manager.unify_profile_config(ProfileConfigPriority::TuiFirst).unwrap();
+    let shared_text = fs::read_to_string(f.shared()).unwrap();
+    assert!(shared_text.contains("insert-from-tui"), "{shared_text}");
+    assert!(!shared_text.contains("insert-from-web"), "{shared_text}");
+}
+
+#[test]
+fn unify_group_insert_coexists_with_same_id_override() {
+    let f = Fixture::new();
+    f.write_patch(
+        "web",
+        "- id: grp\n  config:\n    enabled: web\n- id: grp\n  insert:\n    - id: child-web\n      value: 1\n",
+    );
+    f.write_patch(
+        "dsh-tui",
+        "- id: grp\n  config:\n    enabled: tui\n- id: other\n  value: 2\n",
+    );
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+
+    let shared_text = fs::read_to_string(f.shared()).unwrap();
+    assert!(shared_text.contains("enabled: web"), "{shared_text}");
+    assert!(!shared_text.contains("enabled: tui"), "{shared_text}");
+    let shared = parse_patch(&shared_text).unwrap();
+    let grp_inserts: Vec<_> = shared.blocks.iter().filter(|b| b.is_insert && b.id.as_deref() == Some("grp")).collect();
+    assert_eq!(grp_inserts.len(), 1, "{shared_text}");
+    assert_eq!(grp_inserts[0].insert_ids, vec!["child-web"]);
+    let grp_override = shared.blocks.iter().find(|b| !b.is_insert && b.id.as_deref() == Some("grp")).unwrap();
+    assert!(grp_override.raw.contains("enabled: web"));
+}
+
+#[test]
+fn insert_status_separate_and_drift_without_secret_leak() {
+    let f = Fixture::new();
+    f.write_patch("web", WEB_INSERT_PATCH);
+    f.write_patch("dsh-tui", "- id: gamma\n  value: 1\n");
+
+    // Separate state: nested insert ids surface as web-only entries,
+    // and no config value appears anywhere in the report.
+    let separate = f.manager.shared_config_status().unwrap();
+    assert_eq!(separate.status, SharedConfigStatus::Separate);
+    assert!(separate.only_in_web.iter().any(|i| i == "mcp-github"), "{:?}", separate.only_in_web);
+    assert!(separate.only_in_web.iter().any(|i| i == "mcp-other"));
+    assert!(separate.only_in_tui.iter().any(|i| i == "gamma"));
+    let entry = separate.entries.iter().find(|e| e.source == "web" && e.is_insert).expect("web insert entry");
+    assert_eq!(entry.id, None);
+    assert_eq!(entry.insert_ids, vec!["mcp-github", "mcp-other"]);
+    let serialized = serde_json::to_string(&separate).unwrap();
+    assert!(!serialized.contains("WEB-SECRET-TOKEN"), "{serialized}");
+    assert!(!serialized.contains("Authorization"), "{serialized}");
+    assert!(!serialized.contains("dsh-mcp-client"), "{serialized}");
+
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+    // Drift: web regains an insert block whose mcp-github item changed.
+    let drifted = WEB_INSERT_PATCH.replace("WEB-SECRET-TOKEN", "CHANGED-SECRET-TOKEN");
+    f.write_patch("web", &drifted);
+    let drift = f.manager.shared_config_status().unwrap();
+    assert_eq!(drift.status, SharedConfigStatus::UnifiedWithDrift);
+    assert_eq!(drift.drift_ids, vec!["mcp-github".to_string()]);
+    let serialized = serde_json::to_string(&drift).unwrap();
+    assert!(!serialized.contains("CHANGED-SECRET-TOKEN"), "{serialized}");
+    assert!(!serialized.contains("WEB-SECRET-TOKEN"), "{serialized}");
+    assert!(!serialized.contains("Bearer"), "{serialized}");
+}
+
+#[test]
+fn group_insert_drift_detected_by_nested_id() {
+    let f = Fixture::new();
+    f.write_patch(
+        "web",
+        "- id: grp\n  insert:\n    - id: child\n      apiKey: GROUP-SECRET-KEY\n",
+    );
+    f.write_patch("dsh-tui", "- id: alpha\n  value: 1\n");
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+
+    f.write_patch(
+        "dsh-tui",
+        "- id: grp\n  insert:\n    - id: child\n      apiKey: OTHER-SECRET-KEY\n",
+    );
+    let drift = f.manager.shared_config_status().unwrap();
+    assert_eq!(drift.status, SharedConfigStatus::UnifiedWithDrift);
+    assert_eq!(drift.drift_ids, vec!["child".to_string()]);
+    let serialized = serde_json::to_string(&drift).unwrap();
+    assert!(!serialized.contains("GROUP-SECRET-KEY"), "{serialized}");
+    assert!(!serialized.contains("OTHER-SECRET-KEY"), "{serialized}");
+    assert!(!serialized.contains("apiKey"), "{serialized}");
+}
+
+#[test]
+fn split_without_drift_restores_insert_blocks() {
+    let f = Fixture::new();
+    f.write_patch("web", WEB_INSERT_PATCH);
+    f.write_patch("dsh-tui", "- id: gamma\n  value: 1\n");
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+    let shared_before = fs::read_to_string(f.shared()).unwrap();
+
+    f.manager.split_profile_config().unwrap();
+    assert!(!f.shared().exists());
+    for profile in ["web", "dsh-tui"] {
+        let text = f.read_patch(profile);
+        assert_eq!(text, shared_before, "{profile}");
+        let parsed = parse_patch(&text).unwrap();
+        assert_eq!(parsed.blocks.len(), 3, "{profile}");
+        assert!(parsed.blocks.iter().any(|b| b.is_insert && b.insert_ids.iter().any(|i| i == "mcp-github")), "{profile}: {text}");
+    }
+}
+
+#[test]
+fn split_merges_local_insert_drift() {
+    let f = Fixture::new();
+    f.write_patch("web", WEB_INSERT_PATCH);
+    f.write_patch("dsh-tui", "- id: gamma\n  value: 1\n");
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+
+    // Web drifts: mcp-github replaced locally, mcp-local added; the
+    // shared mcp-other item must survive the merge.
+    f.write_patch(
+        "web",
+        "- insert:\n    - id: mcp-github\n      config:\n        headers:\n          Authorization: Bearer LOCAL-DRIFT-SECRET\n    - id: mcp-local\n      value: local-only\n",
+    );
+    assert_eq!(
+        f.manager.shared_config_status().unwrap().status,
+        SharedConfigStatus::UnifiedWithDrift
+    );
+
+    f.manager.split_profile_config().unwrap();
+    assert!(!f.shared().exists());
+
+    let web = f.read_patch("web");
+    assert!(web.contains("LOCAL-DRIFT-SECRET"), "{web}");
+    assert!(!web.contains("WEB-SECRET-TOKEN"), "{web}");
+    assert!(web.contains("mcp-local"), "{web}");
+    assert!(web.contains("mcp-other"), "{web}");
+    assert!(web.contains("id: alpha"), "{web}");
+    assert!(web.contains("id: gamma"), "{web}");
+    let web_parsed = parse_patch(&web).unwrap();
+    let nested: Vec<&str> = web_parsed.blocks.iter().flat_map(|b| b.insert_ids.iter().map(|s| s.as_str())).collect();
+    assert!(nested.contains(&"mcp-github") && nested.contains(&"mcp-other") && nested.contains(&"mcp-local"), "{nested:?}");
+
+    let tui = f.read_patch("dsh-tui");
+    assert!(tui.contains("WEB-SECRET-TOKEN"), "{tui}");
+    assert!(!tui.contains("LOCAL-DRIFT-SECRET"), "{tui}");
+    assert!(!tui.contains("mcp-local"), "{tui}");
+    assert!(tui.contains("id: gamma"), "{tui}");
+}
+
+#[test]
+fn parse_insert_followed_by_other_key_yields_no_nested_ids() {
+    for text in [
+        "- insert: []\n  other:\n    - id: fake\n",
+        "- insert:\n  other:\n    - id: fake\n",
+    ] {
+        let parsed = parse_patch(text).unwrap();
+        assert_eq!(parsed.blocks.len(), 1, "{text}");
+        assert!(parsed.blocks[0].is_insert, "{text}");
+        assert!(!parsed.blocks[0].insert_value_invalid, "{text}");
+        assert!(parsed.blocks[0].insert_ids.is_empty(), "{text}: {:?}", parsed.blocks[0].insert_ids);
+        assert_eq!(parsed.render(), text);
+    }
+}
+
+#[test]
+fn unify_inline_insert_value_fails_closed_without_stopping() {
+    for text in ["- insert: not-a-list\n", "- insert: [{id: a}]\n"] {
+        let f = Fixture::new();
+        f.write_patch("web", text);
+        let err = f
+            .manager
+            .unify_profile_config(ProfileConfigPriority::WebFirst)
+            .unwrap_err();
+        assert!(err.contains("insert"), "{text}: {err}");
+        assert!(err.contains("拒绝合并"), "{text}: {err}");
+        assert!(!f.shared().exists(), "{text}");
+        assert!(!streams_stopped_normal(&f), "校验失败不应停止后端: {text}");
+    }
+}
+
+#[test]
+fn split_insert_drift_different_indent_partial_override() {
+    let f = Fixture::new();
+    seed_indented_shared(&f);
+    // Local drift overrides only `a`, at 2-space dash indent instead
+    // of the shared block's 4 spaces. Splicing the local slice into
+    // the shared block would produce invalid YAML.
+    f.write_patch("web", "- insert:\n  - id: a\n    value: local-a\n");
+    assert_eq!(
+        f.manager.shared_config_status().unwrap().status,
+        SharedConfigStatus::UnifiedWithDrift
+    );
+
+    f.manager.split_profile_config().unwrap();
+    assert!(!f.shared().exists());
+    let web = f.read_patch("web");
+    let parsed = parse_patch(&web).unwrap();
+    // Shared block keeps only `b` at its own indent; the local `a`
+    // survived verbatim as its own block at its own indent.
+    let inserts: Vec<Vec<String>> = parsed
+        .blocks
+        .iter()
+        .filter(|b| b.is_insert)
+        .map(|b| b.insert_ids.clone())
+        .collect();
+    assert_eq!(inserts, vec![vec!["b".to_string()], vec!["a".to_string()]], "{web}");
+    assert!(web.contains("\n    - id: b\n"), "{web}");
+    assert!(web.contains("\n  - id: a\n"), "{web}");
+    assert!(web.contains("value: shared-b"), "{web}");
+    assert!(web.contains("value: local-a"), "{web}");
+    assert!(!web.contains("value: shared-a"), "{web}");
+    assert!(web.contains("id: alpha") && web.contains("id: gamma"), "{web}");
+
+    let tui = f.read_patch("dsh-tui");
+    assert!(tui.contains("value: shared-a") && tui.contains("value: shared-b"), "{tui}");
+    assert!(!tui.contains("local-a"), "{tui}");
+}
+
+#[test]
+fn split_insert_drift_different_indent_full_override() {
+    let f = Fixture::new();
+    seed_indented_shared(&f);
+    // Local drift overrides every shared sub-entry at 2-space
+    // indent. The shared block must vanish entirely rather than
+    // leave a dangling bare `- insert:` header behind.
+    f.write_patch(
+        "web",
+        "- insert:\n  - id: a\n    value: local-a\n  - id: b\n    value: local-b\n",
+    );
+    assert_eq!(
+        f.manager.shared_config_status().unwrap().status,
+        SharedConfigStatus::UnifiedWithDrift
+    );
+
+    f.manager.split_profile_config().unwrap();
+    assert!(!f.shared().exists());
+    let web = f.read_patch("web");
+    let parsed = parse_patch(&web).unwrap();
+    let inserts: Vec<Vec<String>> = parsed
+        .blocks
+        .iter()
+        .filter(|b| b.is_insert)
+        .map(|b| b.insert_ids.clone())
+        .collect();
+    assert_eq!(inserts, vec![vec!["a".to_string(), "b".to_string()]], "{web}");
+    assert_eq!(web.matches("- insert:").count(), 1, "{web}");
+    assert!(!web.contains("- insert:\n- id:"), "dangling insert header: {web}");
+    assert!(!web.contains("    - id: a") && !web.contains("    - id: b"), "{web}");
+    assert!(web.contains("\n  - id: a\n") && web.contains("\n  - id: b\n"), "{web}");
+    assert!(web.contains("value: local-a") && web.contains("value: local-b"), "{web}");
+    assert!(!web.contains("shared-a") && !web.contains("shared-b"), "{web}");
+    assert!(web.contains("id: alpha") && web.contains("id: gamma"), "{web}");
+}
+
+#[test]
+fn reunify_merges_insert_drift_from_priority_side() {
+    let f = Fixture::new();
+    f.write_patch("web", WEB_INSERT_PATCH);
+    f.write_patch("dsh-tui", "- id: gamma\n  value: 1\n");
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+
+    // Web drifts after unification: changed token plus a new nested
+    // item. Re-unifying (the manager's merge-drift action) must fold
+    // the drift into the shared file and reset both profiles.
+    let drifted = WEB_INSERT_PATCH
+        .replace("WEB-SECRET-TOKEN", "REUNIFIED-SECRET-TOKEN")
+        .replace("\n- id: alpha", "\n    - id: mcp-local\n      value: local\n- id: alpha");
+    f.write_patch("web", &drifted);
+    assert_eq!(
+        f.manager.shared_config_status().unwrap().status,
+        SharedConfigStatus::UnifiedWithDrift
+    );
+
+    f.manager.unify_profile_config(ProfileConfigPriority::WebFirst).unwrap();
+    let shared_text = fs::read_to_string(f.shared()).unwrap();
+    assert!(shared_text.contains("REUNIFIED-SECRET-TOKEN"), "{shared_text}");
+    assert!(!shared_text.contains("WEB-SECRET-TOKEN"), "{shared_text}");
+    assert!(shared_text.contains("mcp-local"), "{shared_text}");
+    assert!(shared_text.contains("mcp-other"), "{shared_text}");
+    assert!(shared_text.contains("id: gamma"), "{shared_text}");
+    for profile in ["web", "dsh-tui"] {
+        assert_eq!(f.read_patch(profile), EMPTY_PATCH_BODY, "{profile}");
+    }
+    assert_eq!(f.manager.shared_config_status().unwrap().status, SharedConfigStatus::Unified);
 }
 
 #[test]

@@ -1894,11 +1894,26 @@ fn shared_diff_lines(app: &App) -> Vec<Line<'static>> {
     };
     let mut lines = Vec::new();
     let ids_of = |source: &str| -> String {
-        let ids: Vec<&str> = report
+        let ids: Vec<String> = report
             .entries
             .iter()
             .filter(|e| e.source == source)
-            .map(|e| e.id.as_deref().unwrap_or("<无 id>"))
+            .map(|e| {
+                if e.is_insert {
+                    // Cordis insert blocks: root inserts have no id;
+                    // show the inserted nested ids (and the target
+                    // group when the block names one) instead.
+                    let nested = e.insert_ids.join(", ");
+                    match (&e.id, nested.is_empty()) {
+                        (Some(group), false) => format!("insert→{group}: {nested}"),
+                        (Some(group), true) => format!("insert→{group}"),
+                        (None, false) => format!("insert: {nested}"),
+                        (None, true) => "insert".to_string(),
+                    }
+                } else {
+                    e.id.as_deref().unwrap_or("<无 id>").to_string()
+                }
+            })
             .collect();
         if ids.is_empty() {
             "（无）".into()
