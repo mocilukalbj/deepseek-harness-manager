@@ -1,6 +1,7 @@
 use crate::backend::{
     authenticate, candidate_urls, listening, read_log, resolve_normal, ResolveResult,
 };
+use crate::i18n::t;
 use crate::process::{
     atomic_json, ensure_private_dir, expand_tilde, process_identity, read_json,
     read_json_or_default, resolve_path, spawn_detached, stop_process_group, CommandRunner,
@@ -9,6 +10,7 @@ use crate::process::{
 use crate::semver_npm::{check_ranges, compatibility, RangeKind, RangeRow, RangeStatus};
 use crate::dsh_tui::{TuiCompatInfo, TUI_PACKAGE};
 use crate::profile_config::ProfileConfigPriority;
+use crate::tf;
 use crate::validation::{
     exact_version, package_name, profile_name, redact, systemd_unit_name, CORE, OFFICIAL,
 };
@@ -51,6 +53,9 @@ pub struct Config {
     /// fallback when neither is set is `browser`.
     #[serde(default)]
     pub web_open_mode: Option<String>,
+    /// Optional UI/core language (`zh-CN` | `zh-TW` | `en` | `auto`).
+    #[serde(default)]
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -490,7 +495,14 @@ impl HostOps for RealHostOps {
     }
 
     fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
-        fs::remove_dir_all(path).map_err(|e| format!("删除目录失败 {}：{e}", path.display()))
+        fs::remove_dir_all(path).map_err(|e| {
+            tf!(
+                "删除目录失败 {}：{e}",
+                "刪除目錄失敗 {}：{e}",
+                "Failed to remove directory {}: {e}",
+                path.display()
+            )
+        })
     }
 
     fn which(&self, name: &str, path_env: &str) -> Option<PathBuf> {
@@ -559,7 +571,14 @@ fn last_chars(s: &str, max_chars: usize) -> String {
 }
 
 pub(crate) fn build_temp_dir(prefix: &str, parent: &Path) -> Result<PathBuf, String> {
-    fs::create_dir_all(parent).map_err(|e| format!("无法创建目录 {}：{e}", parent.display()))?;
+    fs::create_dir_all(parent).map_err(|e| {
+        tf!(
+            "无法创建目录 {}：{e}",
+            "無法建立目錄 {}：{e}",
+            "Failed to create directory {}: {e}",
+            parent.display()
+        )
+    })?;
     for _ in 0..8 {
         let candidate = parent.join(format!("{prefix}{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
         match fs::create_dir(&candidate) {
@@ -568,10 +587,22 @@ pub(crate) fn build_temp_dir(prefix: &str, parent: &Path) -> Result<PathBuf, Str
                 return Ok(candidate);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("无法创建临时目录 {}：{e}", candidate.display())),
+            Err(e) => {
+                return Err(tf!(
+                    "无法创建临时目录 {}：{e}",
+                    "無法建立暫存目錄 {}：{e}",
+                    "Failed to create temporary directory {}: {e}",
+                    candidate.display()
+                ));
+            }
         }
     }
-    Err("创建临时目录失败。".into())
+    Err(t(
+        "创建临时目录失败。",
+        "建立暫存目錄失敗。",
+        "Failed to create temporary directory.",
+    )
+    .into())
 }
 
 pub(crate) struct TempDirGuard {
@@ -654,7 +685,12 @@ impl Maintenance<RealHostOps> {
 impl<H: HostOps> Maintenance<H> {
     pub fn with_host(config: Config, host: H) -> Result<Self, String> {
         if config.home.trim().is_empty() {
-            return Err("backend.json 缺少 home 配置。".into());
+            return Err(t(
+                "backend.json 缺少 home 配置。",
+                "backend.json 缺少 home 設定。",
+                "backend.json is missing the required 'home' field.",
+            )
+            .into());
         }
         let home = resolve_path(Path::new(&config.home));
         let dsh_home = match &config.dsh_home {
@@ -672,7 +708,12 @@ impl<H: HostOps> Maintenance<H> {
             || !(1024..=65535).contains(&safe_port_u32)
             || port_u32 == safe_port_u32
         {
-            return Err("普通模式与安全模式需要不同的端口（1024–65535）。".into());
+            return Err(t(
+                "普通模式与安全模式需要不同的端口（1024–65535）。",
+                "一般模式與安全模式需要不同的連接埠（1024–65535）。",
+                "Normal and safe modes require distinct ports (1024–65535).",
+            )
+            .into());
         }
         let port = port_u32 as u16;
         let safe_port = safe_port_u32 as u16;
@@ -830,8 +871,10 @@ impl<H: HostOps> Maintenance<H> {
             }
         }
 
-        Err(format!(
-            "未找到 {name}。请先安装它并加入 PATH；管理页面仍可使用。"
+        Err(tf!(
+            "未找到 {name}。请先安装它并加入 PATH；管理页面仍可使用。",
+            "未找到 {name}。請先安裝並加入 PATH；管理介面仍可使用。",
+            "{name} was not found. Install it and add it to PATH; the manager remains usable."
         ))
     }
 
@@ -874,23 +917,38 @@ impl<H: HostOps> Maintenance<H> {
 
         let path = expand_tilde(Path::new(&raw));
         if !path.is_absolute() {
-            return Err("core_executable 必须是绝对路径。".into());
+            return Err(t(
+                "core_executable 必须是绝对路径。",
+                "core_executable 必須是絕對路徑。",
+                "core_executable must be an absolute path.",
+            )
+            .into());
         }
         Ok(path)
     }
 
     pub fn core_at(&self, entry: &Path) -> Result<CoreMeta, String> {
-        let resolved = fs::canonicalize(entry)
-            .map_err(|_| "dsh 入口未指向有效的 DeepSeek Harness 安装。".to_string())?;
+        let resolved = fs::canonicalize(entry).map_err(|_| {
+            t(
+                "dsh 入口未指向有效的 DeepSeek Harness 安装。",
+                "dsh 入口未指向有效的 DeepSeek Harness 安裝。",
+                "dsh entry does not point to a valid DeepSeek Harness installation.",
+            )
+            .to_string()
+        })?;
         for root in resolved.ancestors().skip(1).take(5) {
             let pkg = root.join("package.json");
             if pkg.exists() {
                 let data: Value = read_json(&pkg)?;
                 if data.get("name").and_then(Value::as_str) == Some(CORE) {
-                    let ver = data
-                        .get("version")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| "内核 package.json 缺少 version 字段。".to_string())?;
+                    let ver = data.get("version").and_then(Value::as_str).ok_or_else(|| {
+                        t(
+                            "内核 package.json 缺少 version 字段。",
+                            "核心 package.json 缺少 version 欄位。",
+                            "Kernel package.json is missing the version field.",
+                        )
+                        .to_string()
+                    })?;
                     return Ok(CoreMeta {
                         version: exact_version(ver)?,
                         entry: resolved.to_string_lossy().into_owned(),
@@ -899,7 +957,12 @@ impl<H: HostOps> Maintenance<H> {
                 }
             }
         }
-        Err("dsh 入口未指向有效的 DeepSeek Harness 安装。".into())
+        Err(t(
+            "dsh 入口未指向有效的 DeepSeek Harness 安装。",
+            "dsh 入口未指向有效的 DeepSeek Harness 安裝。",
+            "dsh entry does not point to a valid DeepSeek Harness installation.",
+        )
+        .into())
     }
 
     pub fn current_core(&self) -> Result<CoreMeta, String> {
@@ -916,7 +979,12 @@ impl<H: HostOps> Maintenance<H> {
             .unwrap_or(false)
             || resolve_path(&path).parent() != Some(resolve_path(&parent).as_path())
         {
-            return Err("不接受指向其他目录的 profile。".into());
+            return Err(t(
+                "不接受指向其他目录的 profile。",
+                "不接受指向其他目錄的 profile。",
+                "Refusing profile pointing outside the profiles directory.",
+            )
+            .into());
         }
         Ok(path)
     }
@@ -1014,7 +1082,12 @@ impl<H: HostOps> Maintenance<H> {
                     core.uninstall_path = Some(directory.to_string_lossy().into_owned());
                     core.can_uninstall = !core.current;
                     core.uninstall_reason = if core.current {
-                        "请先切换到其他内核，再卸载当前版本。".into()
+                        t(
+                            "请先切换到其他内核，再卸载当前版本。",
+                            "請先切換至其他核心，再解除安裝目前版本。",
+                            "Switch to another kernel before uninstalling the active version.",
+                        )
+                        .into()
                     } else {
                         String::new()
                     };
@@ -1022,7 +1095,12 @@ impl<H: HostOps> Maintenance<H> {
                 Err(err) => {
                     core.can_uninstall = false;
                     core.uninstall_reason = if core.current {
-                        "请先切换到其他内核，再卸载当前版本。".into()
+                        t(
+                            "请先切换到其他内核，再卸载当前版本。",
+                            "請先切換至其他核心，再解除安裝目前版本。",
+                            "Switch to another kernel before uninstalling the active version.",
+                        )
+                        .into()
                     } else {
                         err
                     };
@@ -1158,11 +1236,22 @@ impl<H: HostOps> Maintenance<H> {
         let raw = self
             .run_capture(&npm, &args, None, Duration::from_secs(45), None)
             .map_err(|err| match err {
-                RunError::Timeout(_) => "版本查询超时，请检查网络和 npm registry 后重试。".into(),
+                RunError::Timeout(_) => t(
+                    "版本查询超时，请检查网络和 npm registry 后重试。",
+                    "版本查詢逾時，請檢查網路與 npm registry 後重試。",
+                    "Version lookup timed out; check your network and npm registry and retry.",
+                )
+                .into(),
                 RunError::Failed(msg) => msg,
             })?;
-        serde_json::from_str(&raw)
-            .map_err(|_| "npm 未返回有效的版本信息，请检查包名和 registry 配置。".into())
+        serde_json::from_str(&raw).map_err(|_| {
+            t(
+                "npm 未返回有效的版本信息，请检查包名和 registry 配置。",
+                "npm 未傳回有效的版本資訊，請檢查套件名稱與 registry 設定。",
+                "npm did not return valid version metadata; check the package name and registry config.",
+            )
+            .into()
+        })
     }
 
     pub fn versions(&self, name: &str) -> Result<VersionsResult, String> {
@@ -1180,7 +1269,14 @@ impl<H: HostOps> Maintenance<H> {
         let list: Vec<Value> = match raw_versions {
             Value::String(s) => vec![Value::String(s)],
             Value::Array(arr) => arr,
-            _ => return Err("npm 返回的版本列表格式无效，请重试。".into()),
+            _ => {
+                return Err(t(
+                    "npm 返回的版本列表格式无效，请重试。",
+                    "npm 傳回的版本清單格式無效，請重試。",
+                    "npm returned an invalid version list format; please retry.",
+                )
+                .into());
+            }
         };
 
         let mut seen = HashSet::new();
@@ -1193,7 +1289,12 @@ impl<H: HostOps> Maintenance<H> {
             }
         }
         if versions.is_empty() {
-            return Err("此包没有可用的已发布版本，请检查包名和 npm registry 配置。".into());
+            return Err(t(
+                "此包没有可用的已发布版本，请检查包名和 npm registry 配置。",
+                "此套件沒有可用的已發佈版本，請檢查套件名稱與 npm registry 設定。",
+                "No published versions available for this package; check the package name and npm registry.",
+            )
+            .into());
         }
 
         let mut tags = BTreeMap::new();
@@ -1252,12 +1353,22 @@ impl<H: HostOps> Maintenance<H> {
         let version = exact_version(version)?;
         let data = self.registry_view(&format!("{name}@{version}"), &[])?;
         let Some(obj) = data.as_object() else {
-            return Err("npm 返回的包或版本与所选版本不符，请重新获取。".into());
+            return Err(t(
+                "npm 返回的包或版本与所选版本不符，请重新获取。",
+                "npm 傳回的套件或版本與所選版本不符，請重新取得。",
+                "npm returned a package or version that does not match the selection; fetch again.",
+            )
+            .into());
         };
         if obj.get("name").and_then(Value::as_str) != Some(name.as_str())
             || obj.get("version").and_then(Value::as_str) != Some(version.as_str())
         {
-            return Err("npm 返回的包或版本与所选版本不符，请重新获取。".into());
+            return Err(t(
+                "npm 返回的包或版本与所选版本不符，请重新获取。",
+                "npm 傳回的套件或版本與所選版本不符，請重新取得。",
+                "npm returned a package or version that does not match the selection; fetch again.",
+            )
+            .into());
         }
 
         let state = self.inventory();
@@ -1408,7 +1519,12 @@ impl<H: HostOps> Maintenance<H> {
                 .as_deref()
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
-                    "后端正在运行且未配置停止方式。请先停止后端，再执行版本操作。".to_string()
+                    t(
+                        "后端正在运行且未配置停止方式。请先停止后端，再执行版本操作。",
+                        "後端正在執行且未設定停止方式。請先停止後端，再執行版本操作。",
+                        "Backend is running with no stop method configured. Stop it manually before modifying versions.",
+                    )
+                    .to_string()
                 })?;
             let launcher_path = {
                 let expanded = expand_tilde(Path::new(launcher));
@@ -1436,7 +1552,12 @@ impl<H: HostOps> Maintenance<H> {
             }
         }
         if self.host.listening(self.port) {
-            return Err("后端端口仍被占用，未修改安装。请先停止该进程。".into());
+            return Err(t(
+                "后端端口仍被占用，未修改安装。请先停止该进程。",
+                "後端連接埠仍被佔用，未修改安裝。請先停止該處理程序。",
+                "Backend port is still occupied; installation unchanged. Stop that process first.",
+            )
+            .into());
         }
         Ok(())
     }
@@ -1472,11 +1593,21 @@ impl<H: HostOps> Maintenance<H> {
                     });
                 }
             }
-            return Err("安全模式正在启动或已失去响应，请先停止安全模式再重试。".into());
+            return Err(t(
+                "安全模式正在启动或已失去响应，请先停止安全模式再重试。",
+                "安全模式正在啟動或已失去回應，請先停止安全模式再重試。",
+                "Safe mode is starting or unresponsive; stop safe mode and retry.",
+            )
+            .into());
         }
 
         if self.host.listening(self.safe_port) {
-            return Err("安全模式端口已被其他服务占用，未接管该进程。".into());
+            return Err(t(
+                "安全模式端口已被其他服务占用，未接管该进程。",
+                "安全模式連接埠已被其他服務佔用，未接管該處理程序。",
+                "Safe-mode port is occupied by another service; refusing to take over.",
+            )
+            .into());
         }
 
         let runs = self.state.join("safe-runs");
@@ -1526,7 +1657,12 @@ impl<H: HostOps> Maintenance<H> {
 
         let Some(identity) = self.host.process_identity(child.pid()) else {
             child.terminate();
-            return Err("无法记录安全模式进程身份。".into());
+            return Err(t(
+                "无法记录安全模式进程身份。",
+                "無法記錄安全模式處理程序身分。",
+                "Failed to record safe-mode process identity.",
+            )
+            .into());
         };
 
         atomic_json(
@@ -1544,7 +1680,11 @@ impl<H: HostOps> Maintenance<H> {
             if child.try_wait_exited().unwrap_or(true) {
                 let tail = redact(&last_chars(&read_log(&log), 2200));
                 let _ = self.stop_safe();
-                return Err(format!("安全模式启动失败：{tail}"));
+                return Err(tf!(
+                    "安全模式启动失败：{tail}",
+                    "安全模式啟動失敗：{tail}",
+                    "Safe mode failed to start: {tail}"
+                ));
             }
             let log_text = read_log(&log);
             for url in self.host.candidate_urls(&log_text, self.safe_port) {
@@ -1561,7 +1701,12 @@ impl<H: HostOps> Maintenance<H> {
         }
 
         let _ = self.stop_safe();
-        Err("安全模式启动超时。可在版本管理中切换内核。".into())
+        Err(t(
+            "安全模式启动超时。可在版本管理中切换内核。",
+            "安全模式啟動逾時。可在版本管理中切換核心。",
+            "Safe mode timed out while starting. You can switch kernels in Kernel Versions.",
+        )
+        .into())
     }
 
     pub fn open_normal(&self) -> Result<OpenResult, String> {
@@ -1588,10 +1733,12 @@ impl<H: HostOps> Maintenance<H> {
         let path = self.activation_path()?;
         if let Ok(meta) = fs::symlink_metadata(&path) {
             if !meta.file_type().is_symlink() {
-                return Err(
-                    "dsh 入口是自定义普通文件，未覆盖。请把 core_executable 配置为可管理的符号链接。"
-                        .into(),
-                );
+                return Err(t(
+                    "dsh 入口是自定义普通文件，未覆盖。请把 core_executable 配置为可管理的符号链接。",
+                    "dsh 入口是自訂一般檔案，未覆寫。請將 core_executable 設為可管理的符號連結。",
+                    "dsh entry is a custom regular file; refusing to overwrite. Configure core_executable as a managed symlink.",
+                )
+                .into());
             }
         }
         let mut selection: SelectionRecord =
@@ -1610,14 +1757,37 @@ impl<H: HostOps> Maintenance<H> {
         self.stop_normal()?;
         self.stop_safe()?;
 
-        let parent = path
-            .parent()
-            .ok_or_else(|| "core_executable 缺少父目录。".to_string())?;
-        fs::create_dir_all(parent).map_err(|e| format!("无法创建入口目录：{e}"))?;
+        let parent = path.parent().ok_or_else(|| {
+            t(
+                "core_executable 缺少父目录。",
+                "core_executable 缺少父目錄。",
+                "core_executable has no parent directory.",
+            )
+            .to_string()
+        })?;
+        fs::create_dir_all(parent).map_err(|e| {
+            tf!(
+                "无法创建入口目录：{e}",
+                "無法建立入口目錄：{e}",
+                "Failed to create entry directory: {e}"
+            )
+        })?;
         let temporary = path.with_file_name(format!(".dsh-switch-{}", uuid::Uuid::new_v4().simple()));
         let replace_res = (|| -> Result<(), String> {
-            symlink(&core.entry, &temporary).map_err(|e| format!("创建临时符号链接失败：{e}"))?;
-            fs::rename(&temporary, &path).map_err(|e| format!("替换 dsh 入口失败：{e}"))?;
+            symlink(&core.entry, &temporary).map_err(|e| {
+                tf!(
+                    "创建临时符号链接失败：{e}",
+                    "建立暫時符號連結失敗：{e}",
+                    "Failed to create temporary symlink: {e}"
+                )
+            })?;
+            fs::rename(&temporary, &path).map_err(|e| {
+                tf!(
+                    "替换 dsh 入口失败：{e}",
+                    "替換 dsh 入口失敗：{e}",
+                    "Failed to replace dsh entry: {e}"
+                )
+            })?;
             Ok(())
         })();
         let _ = fs::remove_file(&temporary);
@@ -1628,8 +1798,10 @@ impl<H: HostOps> Maintenance<H> {
         atomic_json(&self.state.join("selection.json"), &selection)?;
 
         Ok(ActionMessage {
-            message: format!(
+            message: tf!(
                 "已切换至 {}。后端保持停止，可选择普通或安全模式启动。",
+                "已切換至 {}。後端保持停止，可選擇一般或安全模式啟動。",
+                "Switched to {}. Backend remains stopped; choose normal or safe mode to start.",
                 core.version
             ),
         })
@@ -1642,7 +1814,7 @@ impl<H: HostOps> Maintenance<H> {
             "--prefer-offline=false".to_string(),
         ]);
         let Some((cmd, base_args)) = with_online.split_first() else {
-            return Err("缺少 npm 命令。".into());
+            return Err(t("缺少 npm 命令。", "缺少 npm 命令。", "Missing npm command.").into());
         };
         let first_err = match self.run_streaming(cmd, base_args, cwd, Duration::from_secs(900)) {
             Ok(()) => return Ok(()),
@@ -1667,9 +1839,13 @@ impl<H: HostOps> Maintenance<H> {
                     .captures(&msg)
                     .and_then(|c| c.get(1))
                     .map(|m| m.as_str())
-                    .unwrap_or("所需的包版本");
-                Err(format!(
-                    "内核下载失败：刷新元数据并使用独立缓存重试后，当前 npm 源仍找不到 {missing}。可能是源尚未同步，或该版本依赖发布不完整。请稍后重试或选择其他版本；当前内核和插件未改变。详细信息见操作日志。"
+                    .unwrap_or_else(|| {
+                        t("所需的包版本", "所需的套件版本", "the required package version")
+                    });
+                Err(tf!(
+                    "内核下载失败：刷新元数据并使用独立缓存重试后，当前 npm 源仍找不到 {missing}。可能是源尚未同步，或该版本依赖发布不完整。请稍后重试或选择其他版本；当前内核和插件未改变。详细信息见操作日志。",
+                    "核心下載失敗：重新整理中繼資料並使用獨立快取重試後，目前 npm 來源仍找不到 {missing}。可能是來源尚未同步，或該版本相依發佈不完整。請稍後重試或選擇其他版本；目前核心與外掛未變更。詳細資訊見操作日誌。",
+                    "Kernel download failed: after refreshing metadata and retrying with an isolated cache, the npm registry still cannot find {missing}. The registry may be syncing or this release is incomplete. Retry later or pick another version; the active kernel and plugins are unchanged. See logs for details."
                 ))
             }
         }
@@ -1767,7 +1943,11 @@ impl<H: HostOps> Maintenance<H> {
                 continue;
             }
             if values.len() != 1 {
-                return Err(format!("内核依赖对 {name} 有冲突的版本要求，未切换当前内核。"));
+                return Err(tf!(
+                    "内核依赖对 {name} 有冲突的版本要求，未切换当前内核。",
+                    "核心相依對 {name} 有衝突的版本要求，未切換目前核心。",
+                    "Conflicting kernel dependency requirements for {name}; active kernel unchanged."
+                ));
             }
             if let Some(only) = values.into_iter().next() {
                 pins.insert(name, Value::String(only));
@@ -1784,7 +1964,11 @@ impl<H: HostOps> Maintenance<H> {
                 let only = values.into_iter().next().expect("single range");
                 Self::set_manifest_dependency(&mut manifest, &name, &only);
             } else {
-                return Err(format!("内核依赖对 {name} 有冲突的版本要求，未切换当前内核。"));
+                return Err(tf!(
+                    "内核依赖对 {name} 有冲突的版本要求，未切换当前内核。",
+                    "核心相依對 {name} 有衝突的版本要求，未切換目前核心。",
+                    "Conflicting kernel dependency requirements for {name}; active kernel unchanged."
+                ));
             }
         }
 
@@ -1843,7 +2027,12 @@ impl<H: HostOps> Maintenance<H> {
             if name.starts_with("@deepseek-ai/dsh-")
                 && data.get("version").and_then(Value::as_str) != Some(version)
             {
-                return Err("内核内部版本未能统一，未切换当前内核。".into());
+                return Err(t(
+                    "内核内部版本未能统一，未切换当前内核。",
+                    "核心內部版本未能統一，未切換目前核心。",
+                    "Failed to align internal kernel package versions; active kernel unchanged.",
+                )
+                .into());
             }
         }
         Ok(())
@@ -1867,11 +2056,22 @@ impl<H: HostOps> Maintenance<H> {
         )?;
 
         let port = {
-            let listener = TcpListener::bind("127.0.0.1:0")
-                .map_err(|e| format!("无法分配验证端口：{e}"))?;
+            let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| {
+                tf!(
+                    "无法分配验证端口：{e}",
+                    "無法分配驗證連接埠：{e}",
+                    "Failed to allocate verification port: {e}"
+                )
+            })?;
             listener
                 .local_addr()
-                .map_err(|e| format!("无法获取验证端口：{e}"))?
+                .map_err(|e| {
+                    tf!(
+                        "无法获取验证端口：{e}",
+                        "無法取得驗證連接埠：{e}",
+                        "Failed to determine verification port: {e}"
+                    )
+                })?
                 .port()
         };
 
@@ -1922,7 +2122,11 @@ impl<H: HostOps> Maintenance<H> {
         }
 
         let tail = redact(&last_chars(&read_log(&log), 2400));
-        Err(format!("候选内核启动验证失败，未切换当前版本：{tail}"))
+        Err(tf!(
+            "候选内核启动验证失败，未切换当前版本：{tail}",
+            "候選核心啟動驗證失敗，未切換目前版本：{tail}",
+            "Candidate kernel startup probe failed; active version unchanged: {tail}"
+        ))
     }
 
     pub fn install_core(&self, version: &str) -> Result<ActionMessage, String> {
@@ -1968,14 +2172,25 @@ impl<H: HostOps> Maintenance<H> {
             )
             .map_err(|e| e.into_message())?;
         if out.trim() != version {
-            return Err("安装后的内核版本校验失败，未切换。".into());
+            return Err(t(
+                "安装后的内核版本校验失败，未切换。",
+                "安裝後的核心版本驗證失敗，未切換。",
+                "Installed kernel version verification failed; active version unchanged.",
+            )
+            .into());
         }
 
         self.probe_core(&entry, &stage)?;
 
         let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
         let destination = kernels.join(format!("{version}-{suffix}"));
-        fs::rename(&stage, &destination).map_err(|e| format!("保存候选内核目录失败：{e}"))?;
+        fs::rename(&stage, &destination).map_err(|e| {
+            tf!(
+                "保存候选内核目录失败：{e}",
+                "儲存候選核心目錄失敗：{e}",
+                "Failed to save candidate kernel directory: {e}"
+            )
+        })?;
         stage_guard.disarm();
 
         let final_entry = destination.join("node_modules/@deepseek-ai/dsh/lib/bin.js");
@@ -2003,7 +2218,12 @@ impl<H: HostOps> Maintenance<H> {
                 return self.activate(&meta);
             }
         }
-        Err("本机没有该版本，请先安装。".into())
+        Err(t(
+            "本机没有该版本，请先安装。",
+            "本機沒有該版本，請先安裝。",
+            "That kernel version is not installed locally; install it first.",
+        )
+        .into())
     }
 
     pub(crate) fn check_no_redirects(paths: &[PathBuf], err_msg: &str) -> Result<(), String> {
@@ -2027,7 +2247,14 @@ impl<H: HostOps> Maintenance<H> {
             let directory = root
                 .ancestors()
                 .nth(3)
-                .ok_or_else(|| "此内核的安装目录结构不受支持，不能自动卸载。".to_string())?
+                .ok_or_else(|| {
+                    t(
+                        "此内核的安装目录结构不受支持，不能自动卸载。",
+                        "此核心的安裝目錄結構不受支援，無法自動解除安裝。",
+                        "Unsupported kernel installation layout; cannot uninstall automatically.",
+                    )
+                    .to_string()
+                })?
                 .to_path_buf();
             let expected = directory.join("node_modules/@deepseek-ai/dsh");
             let dir_name = directory
@@ -2038,7 +2265,12 @@ impl<H: HostOps> Maintenance<H> {
                 || root != expected
                 || dir_name.starts_with('.')
             {
-                return Err("此内核的安装目录结构不受支持，不能自动卸载。".into());
+                return Err(t(
+                    "此内核的安装目录结构不受支持，不能自动卸载。",
+                    "此核心的安裝目錄結構不受支援，無法自動解除安裝。",
+                    "Unsupported kernel installation layout; cannot uninstall automatically.",
+                )
+                .into());
             }
             let scope_dir = root.parent().expect("scope dir").to_path_buf();
             Self::check_no_redirects(
@@ -2051,7 +2283,11 @@ impl<H: HostOps> Maintenance<H> {
                     directory.join("ready.json"),
                     directory.join("package.json"),
                 ],
-                "安装路径包含重定向，拒绝卸载。",
+                t(
+                    "安装路径包含重定向，拒绝卸载。",
+                    "安裝路徑包含重新導向，拒絕解除安裝。",
+                    "Installation path contains symlinks/redirects; refusing to uninstall.",
+                ),
             )?;
             let ready: ReadyRecord = read_json(&directory.join("ready.json"))?;
             let manifest: Value = read_json(&directory.join("package.json"))?;
@@ -2064,7 +2300,12 @@ impl<H: HostOps> Maintenance<H> {
                 || manifest.get("name").and_then(Value::as_str) != Some("dsh-shell-runtime")
                 || dep_ver != Some(core.version.as_str())
             {
-                return Err("安装记录与内核不一致，请刷新后重试。".into());
+                return Err(t(
+                    "安装记录与内核不一致，请刷新后重试。",
+                    "安裝記錄與核心不一致，請重新整理後重試。",
+                    "Installation record does not match the kernel; refresh and retry.",
+                )
+                .into());
             }
             ("managed".to_string(), directory)
         } else {
@@ -2072,15 +2313,32 @@ impl<H: HostOps> Maintenance<H> {
                 read_json_or_default(&self.state.join("selection.json"))?;
             let original = selection.original_entry.unwrap_or_default();
             if original.is_empty() || PathBuf::from(&original) != entry {
-                return Err("外部安装：请使用原安装方式卸载。".into());
+                return Err(t(
+                    "外部安装：请使用原安装方式卸载。",
+                    "外部安裝：請使用原安裝方式解除安裝。",
+                    "External install: uninstall using its original package manager.",
+                )
+                .into());
             }
             let prefix = root
                 .ancestors()
                 .nth(4)
-                .ok_or_else(|| "外部安装：仅支持已记录的 npm 全局内核卸载。".to_string())?
+                .ok_or_else(|| {
+                    t(
+                        "外部安装：仅支持已记录的 npm 全局内核卸载。",
+                        "外部安裝：僅支援已記錄的 npm 全域核心解除安裝。",
+                        "External install: only recorded global npm kernel installs can be uninstalled.",
+                    )
+                    .to_string()
+                })?
                 .to_path_buf();
             if root != prefix.join("lib/node_modules/@deepseek-ai/dsh") {
-                return Err("外部安装：仅支持已记录的 npm 全局内核卸载。".into());
+                return Err(t(
+                    "外部安装：仅支持已记录的 npm 全局内核卸载。",
+                    "外部安裝：僅支援已記錄的 npm 全域核心解除安裝。",
+                    "External install: only recorded global npm kernel installs can be uninstalled.",
+                )
+                .into());
             }
             let scope_dir = root.parent().expect("scope dir").to_path_buf();
             Self::check_no_redirects(
@@ -2090,7 +2348,11 @@ impl<H: HostOps> Maintenance<H> {
                     scope_dir,
                     root.clone(),
                 ],
-                "npm 安装路径包含重定向，拒绝卸载。",
+                t(
+                    "npm 安装路径包含重定向，拒绝卸载。",
+                    "npm 安裝路徑包含重新導向，拒絕解除安裝。",
+                    "npm installation path contains symlinks/redirects; refusing to uninstall.",
+                ),
             )?;
             let pkg: Value = read_json(&root.join("package.json"))?;
             let bins = pkg.get("bin").cloned().unwrap_or(Value::Null);
@@ -2103,13 +2365,23 @@ impl<H: HostOps> Maintenance<H> {
                 _ => false,
             };
             if !valid_bin {
-                return Err("npm 内核入口声明异常，不能自动卸载。".into());
+                return Err(t(
+                    "npm 内核入口声明异常，不能自动卸载。",
+                    "npm 核心入口聲明異常，無法自動解除安裝。",
+                    "Unexpected npm kernel bin declaration; cannot uninstall automatically.",
+                )
+                .into());
             }
             ("npm-global".to_string(), root)
         };
 
         if self.dsh_home.starts_with(&directory) || self.state.starts_with(&directory) {
-            return Err("安装目录包含 Harness 用户数据，拒绝卸载。".into());
+            return Err(t(
+                "安装目录包含 Harness 用户数据，拒绝卸载。",
+                "安裝目錄包含 Harness 使用者資料，拒絕解除安裝。",
+                "Installation directory contains Harness user data; refusing to uninstall.",
+            )
+            .into());
         }
         Ok((kind, directory))
     }
@@ -2117,7 +2389,12 @@ impl<H: HostOps> Maintenance<H> {
     pub fn guard_core_removal(&self, directory: &Path) -> Result<(), String> {
         let resolved_active = resolve_path(&self.activation_path()?);
         if resolved_active.starts_with(directory) {
-            return Err("不能卸载当前使用的内核，请先切换到其他版本。".into());
+            return Err(t(
+                "不能卸载当前使用的内核，请先切换到其他版本。",
+                "無法解除安裝目前使用的核心，請先切換至其他版本。",
+                "Cannot uninstall the active kernel; switch to another version first.",
+            )
+            .into());
         }
         Ok(())
     }
@@ -2125,16 +2402,33 @@ impl<H: HostOps> Maintenance<H> {
     pub fn uninstall_core(&self, version: &str, entry: &str) -> Result<ActionMessage, String> {
         let version = exact_version(version)?;
         if entry.is_empty() || !Path::new(entry).is_absolute() {
-            return Err("请选择本机列表中的具体安装。".into());
+            return Err(t(
+                "请选择本机列表中的具体安装。",
+                "請選擇本機清單中的具體安裝。",
+                "Select a specific installation from the local list.",
+            )
+            .into());
         }
         let inv = self.inventory();
         let core_entry = inv
             .cores
             .into_iter()
             .find(|c| c.entry == entry && c.version == version)
-            .ok_or_else(|| "该安装已变化或不在本机列表中，请刷新后重试。".to_string())?;
+            .ok_or_else(|| {
+                t(
+                    "该安装已变化或不在本机列表中，请刷新后重试。",
+                    "該安裝已變更或不在本機清單中，請重新整理後重試。",
+                    "That installation changed or is no longer in the local list; refresh and retry.",
+                )
+                .to_string()
+            })?;
         if core_entry.current {
-            return Err("不能卸载当前使用的内核，请先切换到其他版本。".into());
+            return Err(t(
+                "不能卸载当前使用的内核，请先切换到其他版本。",
+                "無法解除安裝目前使用的核心，請先切換至其他版本。",
+                "Cannot uninstall the active kernel; switch to another version first.",
+            )
+            .into());
         }
         let core = CoreMeta {
             version: core_entry.version,
@@ -2155,15 +2449,32 @@ impl<H: HostOps> Maintenance<H> {
             let prefix = directory
                 .ancestors()
                 .nth(4)
-                .ok_or_else(|| "npm prefix 路径无效。".to_string())?
+                .ok_or_else(|| {
+                    t(
+                        "npm prefix 路径无效。",
+                        "npm prefix 路徑無效。",
+                        "Invalid npm prefix path.",
+                    )
+                    .to_string()
+                })?
                 .to_path_buf();
             let link = prefix.join("bin/dsh");
             if let Ok(meta) = fs::symlink_metadata(&link) {
                 if !meta.file_type().is_symlink() {
-                    return Err("npm 的 dsh 入口是普通文件，拒绝覆盖；请先检查该入口。".into());
+                    return Err(t(
+                        "npm 的 dsh 入口是普通文件，拒绝覆盖；请先检查该入口。",
+                        "npm 的 dsh 入口是一般檔案，拒絕覆寫；請先檢查該入口。",
+                        "npm's dsh entry is a regular file; refusing to overwrite. Inspect it first.",
+                    )
+                    .into());
                 }
-                let raw_target = fs::read_link(&link)
-                    .map_err(|e| format!("无法读取 npm 入口链接：{e}"))?;
+                let raw_target = fs::read_link(&link).map_err(|e| {
+                    tf!(
+                        "无法读取 npm 入口链接：{e}",
+                        "無法讀取 npm 入口連結：{e}",
+                        "Failed to read npm bin symlink: {e}"
+                    )
+                })?;
                 original_link = Some(raw_target.clone());
                 if !resolve_path(&link).starts_with(&directory) {
                     saved_link = Some(raw_target);
@@ -2176,14 +2487,29 @@ impl<H: HostOps> Maintenance<H> {
         self.stop_normal()?;
         self.stop_safe()?;
         if self.host.listening(self.safe_port) {
-            return Err("安全模式端口仍被占用，未删除内核。".into());
+            return Err(t(
+                "安全模式端口仍被占用，未删除内核。",
+                "安全模式連接埠仍被佔用，未刪除核心。",
+                "Safe-mode port is still occupied; kernel was not deleted.",
+            )
+            .into());
         }
 
         if self.core_at(Path::new(entry))? != core {
-            return Err("卸载前安装信息发生变化，请刷新后重试。".into());
+            return Err(t(
+                "卸载前安装信息发生变化，请刷新后重试。",
+                "解除安裝前安裝資訊發生變更，請重新整理後重試。",
+                "Installation metadata changed before uninstall; refresh and retry.",
+            )
+            .into());
         }
         if self.core_removal_target(&core)? != (kind.clone(), directory.clone()) {
-            return Err("卸载前安装位置发生变化，请刷新后重试。".into());
+            return Err(t(
+                "卸载前安装位置发生变化，请刷新后重试。",
+                "解除安裝前安裝位置發生變更，請重新整理後重試。",
+                "Installation path changed before uninstall; refresh and retry.",
+            )
+            .into());
         }
         self.guard_core_removal(&directory)?;
 
@@ -2198,7 +2524,12 @@ impl<H: HostOps> Maintenance<H> {
                 .map(|m| !m.file_type().is_symlink())
                 .unwrap_or(false);
             if current_link != original_link || is_non_symlink {
-                return Err("卸载前 npm 入口发生变化，请刷新后重试。".into());
+                return Err(t(
+                    "卸载前 npm 入口发生变化，请刷新后重试。",
+                    "解除安裝前 npm 入口發生變更，請重新整理後重試。",
+                    "npm entry changed before uninstall; refresh and retry.",
+                )
+                .into());
             }
         }
 
@@ -2232,13 +2563,19 @@ impl<H: HostOps> Maintenance<H> {
                             .unwrap_or(false)
                             && fs::read_link(&link).ok().as_ref() == Some(target);
                         if !unchanged {
-                            return Err(
-                                "卸载期间 dsh 入口发生变化，已保留现有入口，请检查后再启动。"
-                                    .into(),
-                            );
+                            return Err(t(
+                                "卸载期间 dsh 入口发生变化，已保留现有入口，请检查后再启动。",
+                                "解除安裝期間 dsh 入口發生變更，已保留現有入口，請檢查後再啟動。",
+                                "dsh entry changed during uninstall; kept existing entry. Inspect before launching.",
+                            )
+                            .into());
                         }
                     } else {
-                        return Err(format!("恢复 dsh 入口失败：{err}"));
+                        return Err(tf!(
+                            "恢复 dsh 入口失败：{err}",
+                            "還原 dsh 入口失敗：{err}",
+                            "Failed to restore dsh entry: {err}"
+                        ));
                     }
                 }
             }
@@ -2246,7 +2583,12 @@ impl<H: HostOps> Maintenance<H> {
                 return Err(err.into_message());
             }
             if directory.exists() {
-                return Err("npm 未移除该内核，请查看操作日志。".into());
+                return Err(t(
+                    "npm 未移除该内核，请查看操作日志。",
+                    "npm 未移除該核心，請檢視操作日誌。",
+                    "npm did not remove that kernel installation; see operation logs.",
+                )
+                .into());
             }
         }
 
@@ -2260,8 +2602,10 @@ impl<H: HostOps> Maintenance<H> {
         }
 
         Ok(ActionMessage {
-            message: format!(
-                "已卸载内核 {version}。会话、配置与插件数据已保留；后端保持停止，可重新选择启动模式。"
+            message: tf!(
+                "已卸载内核 {version}。会话、配置与插件数据已保留；后端保持停止，可重新选择启动模式。",
+                "已解除安裝核心 {version}。工作階段、設定與外掛資料已保留；後端保持停止，可重新選擇啟動模式。",
+                "Uninstalled kernel {version}. Sessions, config, and plugin data were preserved; backend remains stopped."
             ),
         })
     }
@@ -2287,18 +2631,32 @@ impl<H: HostOps> Maintenance<H> {
                 None,
                 Some(*enabled),
             ),
-            _ => return Err("不支持的插件操作。".into()),
+            _ => {
+                return Err(t(
+                    "不支持的插件操作。",
+                    "不支援的外掛操作。",
+                    "Unsupported plugin action.",
+                )
+                .into());
+            }
         };
 
         let name = package_name(pkg_str)?;
         if name == TUI_PACKAGE {
-            return Err(
-                "dsh-tui 由专用管理引擎管理，请通过 dsh-tui 安装、切换或卸载操作处理，不能在此删除或停用。"
-                    .into(),
-            );
+            return Err(t(
+                "dsh-tui 由专用管理引擎管理，请通过 dsh-tui 安装、切换或卸载操作处理，不能在此删除或停用。",
+                "dsh-tui 由專用管理引擎管理，請透過 dsh-tui 安裝、切換或解除安裝操作處理，無法在此移除或停用。",
+                "dsh-tui is managed by its dedicated engine; install, switch, or uninstall it via dsh-tui management instead of removing or disabling it here.",
+            )
+            .into());
         }
         if name == CORE || name.starts_with("@deepseek-ai/dsh-") {
-            return Err("官方内核组件随内核统一管理，不能在此删除或覆盖。".into());
+            return Err(t(
+                "官方内核组件随内核统一管理，不能在此删除或覆盖。",
+                "官方核心元件隨核心統一管理，無法在此移除或覆寫。",
+                "Official kernel components are managed with the kernel and cannot be removed or overwritten here.",
+            )
+            .into());
         }
         let path = self.profile_path(profile_str)?;
         let file = path.join("package.json");
@@ -2324,7 +2682,12 @@ impl<H: HostOps> Maintenance<H> {
             .unwrap_or(false);
 
         if action_kind != "plugin_install" && !deps_contains && !bundles_contains {
-            return Err("该 profile 中不存在此插件。".into());
+            return Err(t(
+                "该 profile 中不存在此插件。",
+                "該 profile 中不存在此外掛。",
+                "Plugin does not exist in this profile.",
+            )
+            .into());
         }
 
         let target_version = if action_kind == "plugin_install" {
@@ -2333,14 +2696,24 @@ impl<H: HostOps> Maintenance<H> {
                 || spec.starts_with("file:")
                 || spec.starts_with("workspace:")
             {
-                return Err("本地源码插件不能用 npm 版本覆盖；可以停用或移除它。".into());
+                return Err(t(
+                    "本地源码插件不能用 npm 版本覆盖；可以停用或移除它。",
+                    "本機原始碼外掛不可用 npm 版本覆寫；可停用或移除。",
+                    "Local source plugins cannot be overwritten with an npm version; you can disable or remove them.",
+                )
+                .into());
             }
             let metadata = self.registry_view(&format!("{name}@{v}"), &[])?;
             if metadata.get("name").and_then(Value::as_str) != Some(name.as_str())
                 || metadata.get("version").and_then(Value::as_str) != Some(v.as_str())
                 || !has_dsh_bundle(&metadata)
             {
-                return Err("此版本未声明有效的 Harness bundle，未安装。".into());
+                return Err(t(
+                    "此版本未声明有效的 Harness bundle，未安装。",
+                    "此版本未聲明有效的 Harness bundle，未安裝。",
+                    "This version does not declare a valid Harness bundle; not installed.",
+                )
+                .into());
             }
             Some(v)
         } else {
@@ -2354,7 +2727,12 @@ impl<H: HostOps> Maintenance<H> {
             bundles.retain(|v| v.as_str() != Some(name.as_str()));
             atomic_json(&file, &data)?;
             return Ok(ActionMessage {
-                message: "已移除失效的插件 bundle 声明。".into(),
+                message: t(
+                    "已移除失效的插件 bundle 声明。",
+                    "已移除失效的外掛 bundle 聲明。",
+                    "Removed stale plugin bundle declaration.",
+                )
+                .into(),
             });
         }
 
@@ -2367,7 +2745,12 @@ impl<H: HostOps> Maintenance<H> {
                 let installed: Value =
                     read_json(&path.join("node_modules").join(&name).join("package.json"))?;
                 if !has_dsh_bundle(&installed) {
-                    return Err("此包未声明 Harness bundle。".into());
+                    return Err(t(
+                        "此包未声明 Harness bundle。",
+                        "此套件未聲明 Harness bundle。",
+                        "This package does not declare a Harness bundle.",
+                    )
+                    .into());
                 }
                 ensure_bundles_array(&mut data).push(Value::String(name.clone()));
             } else if !enabled {
@@ -2415,9 +2798,12 @@ impl<H: HostOps> Maintenance<H> {
                 if installed.get("name").and_then(Value::as_str) != Some(name.as_str())
                     || installed.get("version").and_then(Value::as_str) != Some(ver.as_str())
                 {
-                    return Err(
-                        "插件安装后的版本与请求不符，请刷新并查看日志；未自动启用。".into(),
-                    );
+                    return Err(t(
+                        "插件安装后的版本与请求不符，请刷新并查看日志；未自动启用。",
+                        "外掛安裝後的版本與請求不符，請重新整理並檢視日誌；未自動啟用。",
+                        "Installed plugin version does not match requested version; refresh and inspect logs (not auto-enabled).",
+                    )
+                    .into());
                 }
                 let bundles = ensure_bundles_array(&mut data);
                 if has_dsh_bundle(&installed) && !bundles.iter().any(|v| v.as_str() == Some(name.as_str())) {
@@ -2428,7 +2814,12 @@ impl<H: HostOps> Maintenance<H> {
         }
 
         Ok(ActionMessage {
-            message: "插件配置已更新。普通后端保持停止，选择启动模式后生效。".into(),
+            message: t(
+                "插件配置已更新。普通后端保持停止，选择启动模式后生效。",
+                "外掛設定已更新。一般後端保持停止，選擇啟動模式後生效。",
+                "Plugin configuration updated. Normal backend remains stopped; start a mode to apply.",
+            )
+            .into(),
         })
     }
 
@@ -2458,13 +2849,18 @@ impl<H: HostOps> Maintenance<H> {
             Request::StopSafe => {
                 self.stop_safe()?;
                 Ok(Response::Message(ActionMessage {
-                    message: "安全模式已停止。".into(),
+                    message: t("安全模式已停止。", "安全模式已停止。", "Safe mode stopped.").into(),
                 }))
             }
             Request::StopNormal => {
                 self.stop_normal()?;
                 Ok(Response::Message(ActionMessage {
-                    message: "普通后端已停止。".into(),
+                    message: t(
+                        "普通后端已停止。",
+                        "一般後端已停止。",
+                        "Normal backend stopped.",
+                    )
+                    .into(),
                 }))
             }
             Request::InstallCore { version } => {
@@ -2601,6 +2997,20 @@ pub fn find_project_root() -> PathBuf {
 }
 
 pub fn load_config(path: &Path) -> Result<Config, String> {
-    let bytes = fs::read(path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("{} 格式错误：{e}", path.display()))
+    let bytes = fs::read(path).map_err(|e| {
+        tf!(
+            "无法读取 {}：{e}",
+            "無法讀取 {}：{e}",
+            "Failed to read {}: {e}",
+            path.display()
+        )
+    })?;
+    serde_json::from_slice(&bytes).map_err(|e| {
+        tf!(
+            "{} 格式错误：{e}",
+            "{} 格式錯誤：{e}",
+            "Invalid format in {}: {e}",
+            path.display()
+        )
+    })
 }

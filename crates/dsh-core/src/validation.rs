@@ -1,3 +1,4 @@
+use crate::i18n::t;
 use regex::Regex;
 use std::sync::OnceLock;
 use url::Url;
@@ -44,28 +45,48 @@ fn redact_regex() -> &'static Regex {
 
 pub fn exact_version(value: &str) -> Result<String, String> {
     if !version_regex().is_match(value) {
-        return Err("请选择精确版本号，例如 0.1.5-rc.1；不接受 latest 或版本范围。".into());
+        return Err(t(
+            "请选择精确版本号，例如 0.1.5-rc.1；不接受 latest 或版本范围。",
+            "請選擇精確版本號，例如 0.1.5-rc.1；不接受 latest 或版本範圍。",
+            "Select an exact version such as 0.1.5-rc.1; 'latest' and version ranges are not accepted.",
+        )
+        .into());
     }
     Ok(value.to_string())
 }
 
 pub fn package_name(value: &str) -> Result<String, String> {
     if value.len() > 214 || !package_regex().is_match(value) {
-        return Err("请输入有效的 npm 包名。".into());
+        return Err(t(
+            "请输入有效的 npm 包名。",
+            "請輸入有效的 npm 套件名稱。",
+            "Enter a valid npm package name.",
+        )
+        .into());
     }
     Ok(value.to_string())
 }
 
 pub fn profile_name(value: &str) -> Result<String, String> {
     if value == "desktop" || !profile_regex().is_match(value) {
-        return Err("无效或保留的 profile 名称。".into());
+        return Err(t(
+            "无效或保留的 profile 名称。",
+            "無效或保留的 profile 名稱。",
+            "Invalid or reserved profile name.",
+        )
+        .into());
     }
     Ok(value.to_string())
 }
 
 pub fn systemd_unit_name(value: &str) -> Result<(), String> {
     if !unit_regex().is_match(value) {
-        return Err("无效的 systemd 用户服务名。".into());
+        return Err(t(
+            "无效的 systemd 用户服务名。",
+            "無效的 systemd 使用者服務名稱。",
+            "Invalid systemd user service unit name.",
+        )
+        .into());
     }
     Ok(())
 }
@@ -77,7 +98,9 @@ pub fn redact(text: &str) -> String {
 }
 
 pub fn validate_backend_url(url_str: &str, expected_port: u16) -> Result<Url, String> {
-    let url = Url::parse(url_str).map_err(|_| "无效的后端地址".to_string())?;
+    let url = Url::parse(url_str).map_err(|_| {
+        t("无效的后端地址", "無效的後端位址", "Invalid backend URL").to_string()
+    })?;
     let has_token = url
         .query_pairs()
         .any(|(key, value)| key == "token" && !value.is_empty());
@@ -90,7 +113,12 @@ pub fn validate_backend_url(url_str: &str, expected_port: u16) -> Result<Url, St
         || url.fragment().is_some()
         || !has_token
     {
-        return Err("拒绝非预期的本机后端地址。".into());
+        return Err(t(
+            "拒绝非预期的本机后端地址。",
+            "拒絕非預期的本機後端位址。",
+            "Rejected unexpected local backend URL.",
+        )
+        .into());
     }
     Ok(url)
 }

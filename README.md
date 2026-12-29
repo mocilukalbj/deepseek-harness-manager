@@ -1,5 +1,7 @@
 # DeepSeek Harness Manager（dshm）
 
+**简体中文** | [繁體中文](README.zh-TW.md) | [English](README.en.md)
+
 DeepSeek Harness 的**纯 Rust** 终端管理器与 **Web + TUI 组合前端**启动器。一条 `dshm` 命令即可：
 
 - 管理内核版本（安装 / 切换 / 卸载）、插件与共享配置；
@@ -46,7 +48,7 @@ cargo build -p dsh-manager --release --locked
 ./target/release/dshm --help
 ```
 
-Windows + WSL 使用 `Start-DSH.ps1`（参数 `-Normal`、`-Safe`、`-Manage`、`-Web`、`-Tui`、`-SafeTui`、`-OpenMode`、`-Config`、`-WebviewExe`、`-BuildOnly`、`-ForceBuild`、`-BuildWebView`），脚本在配置的 WSL 发行版与用户内执行 `Start-DSHM.sh`。详见 [Windows＋WSL](docs/windows-wsl.md)。
+Windows + WSL 使用 `Start-DSH.ps1`（参数 `-Normal`、`-Safe`、`-Manage`、`-Web`、`-Tui`、`-SafeTui`、`-OpenMode`、`-Lang`、`-Config`、`-WebviewExe`、`-BuildOnly`、`-ForceBuild`、`-BuildWebView`），脚本在配置的 WSL 发行版与用户内执行 `Start-DSHM.sh`。详见 [Windows＋WSL](docs/windows-wsl.md)。
 
 ### CLI 选项
 
@@ -58,11 +60,12 @@ Windows + WSL 使用 `Start-DSH.ps1`（参数 `-Normal`、`-Safe`、`-Manage`、
 | `--tui` | 打开管理界面并前台交接启动 `dsh-tui` |
 | `--safe-tui` | 前台交接启动 `dsh-tui` 安全模式 |
 | `--open-mode browser\|webview\|auto` | Web 前端打开策略，默认 `browser` |
+| `--lang zh-CN\|zh-TW\|en\|auto` | 界面与维护提示语言（默认自动检测；也可设 `DSHM_LANG` 或 `backend.json` 的 `lang`） |
 | `--config <路径>` | 指定 `backend.json` |
 | `--webview-exe <路径>` | 指定 `dsh-webview(.exe)` 窗口程序 |
 | `-h` / `-V` | 帮助 / 版本 |
 
-启动模式互斥；`--open-mode` 与启动模式正交，可自由组合（如 `./Start-DSHM.sh --safe --open-mode webview`）。
+启动模式互斥；`--open-mode` 与 `--lang` 均与启动模式正交，可自由组合（如 `./Start-DSHM.sh --safe --open-mode webview --lang en`）。界面内可随时按 **`L`** 或点击顶栏 **`[L 简/繁/EN]`** 实时切换简体中文 / 繁體中文 / English。
 
 ## 五页签界面
 
@@ -160,7 +163,8 @@ pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码
   "port": 3080,
   "safe_port": 3081,
   "journal_unit": "dsh-web.service",
-  "web_open_mode": "browser"
+  "web_open_mode": "browser",
+  "lang": "auto"
 }
 ```
 
@@ -178,6 +182,7 @@ pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码
 | `tui_executable` | 可选，可管理的 `dsh-tui` 启动器路径 |
 | `webview_exe` | 可选，`dsh-webview(.exe)` 路径（亦可用 `DSH_WEBVIEW_EXE` / `--webview-exe`） |
 | `web_open_mode` | 可选，`browser`（默认）\| `webview` \| `auto`；CLI `--open-mode` 优先 |
+| `lang` | 可选，默认界面语言（`zh-CN` \| `zh-TW` \| `en` \| `auto`；优先级：`--lang` > `DSHM_LANG` > `lang` > 系统环境变量） |
 | `distribution` / `user` | Windows + WSL 必填 |
 
 配置 `journal_unit` 时优先使用该服务；普通后端已运行但没有停止方式时，版本管理拒绝修改安装；端口被未知进程占用时不强行接管。服务使用自定义 `DSH_HOME` 时需同步设置 `dsh_home`。

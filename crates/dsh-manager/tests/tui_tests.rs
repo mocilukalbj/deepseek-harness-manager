@@ -1770,3 +1770,232 @@ fn shared_panel_shows_insert_entries() {
     assert!(!screen.contains("<无 id>"), "{screen}");
 }
 
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+}
+
+#[test]
+fn locale_cycle_by_key_and_header_click_updates_ui_and_clicks() {
+    use dsh_core::Locale;
+
+    let mut app = App::new_with_locale(None, Locale::ZhCn);
+    let inv = base_inventory();
+    let tui = base_tui_inventory();
+    let shared = base_shared_report();
+    init_app(&mut app, &inv, &tui, &shared);
+
+    let s_cn = render_to_string(&mut app, 140, 42);
+    assert!(s_cn.contains("[L 简]"));
+    assert!(s_cn.contains("1 启动与前端"));
+
+    // Click [L 简] in header -> Traditional Chinese.
+    click_text(&mut app, 140, 42, "[L 简]", &mut |_| unreachable!());
+    assert_eq!(app.locale, Locale::ZhTw);
+    let s_tw = render_to_string(&mut app, 140, 42);
+    assert!(s_tw.contains("[L 繁]"));
+    assert!(s_tw.contains("1 啟動與前端"));
+    assert!(s_tw.contains("2 核心版本"));
+    assert!(s_tw.contains("4 外掛與設定"));
+    assert!(s_tw.contains("[R 重新整理]"));
+
+    // Press 'L' -> English.
+    app.handle_key(KeyCode::Char('L'), KeyModifiers::NONE);
+    assert_eq!(app.locale, Locale::En);
+    let s_en = render_to_string(&mut app, 140, 42);
+    assert!(s_en.contains("[L EN]"));
+    assert!(s_en.contains("1 Launch"));
+    assert!(s_en.contains("2 Kernel"));
+    assert!(s_en.contains("4 Plugins & Config"));
+    assert!(s_en.contains("[R Refresh]"));
+
+    // Press 'L' -> back to Simplified Chinese.
+    app.handle_key(KeyCode::Char('L'), KeyModifiers::NONE);
+    assert_eq!(app.locale, Locale::ZhCn);
+}
+
+#[test]
+fn english_and_traditional_chinese_render_cleanly_at_80x24_and_140x42() {
+    use dsh_core::Locale;
+
+    // English fixtures (simulating dsh-core running under Locale::En).
+    let mut inv_en = base_inventory();
+    inv_en.core = Some(CoreMeta {
+        version: "0.1.5-rc.1".into(),
+        entry: "/managed/kernels/0.1.5-rc.1/bin.js".into(),
+        root: "/managed/kernels/0.1.5-rc.1".into(),
+    });
+    inv_en.core_error = None;
+    inv_en.cores = vec![
+        CoreEntry {
+            version: "0.1.5-rc.1".into(),
+            entry: "/managed/kernels/0.1.5-rc.1/bin.js".into(),
+            root: "/managed/kernels/0.1.5-rc.1".into(),
+            current: true,
+            uninstall_kind: Some("managed".into()),
+            uninstall_path: Some("/managed/kernels/0.1.5-rc.1".into()),
+            can_uninstall: false,
+            uninstall_reason: "Switch to another kernel first.".into(),
+        },
+        CoreEntry {
+            version: "0.1.4".into(),
+            entry: "/managed/kernels/0.1.4/bin.js".into(),
+            root: "/managed/kernels/0.1.4".into(),
+            current: false,
+            uninstall_kind: Some("managed".into()),
+            uninstall_path: Some("/managed/kernels/0.1.4".into()),
+            can_uninstall: true,
+            uninstall_reason: String::new(),
+        },
+    ];
+    inv_en.log_tail = "12:00:00 · npm view @deepseek-ai/dsh\n".into();
+
+    let mut tui_en = base_tui_inventory();
+    for v in &mut tui_en.versions {
+        v.uninstall_reason = if v.current {
+            "Switch to another dsh-tui version first.".into()
+        } else {
+            String::new()
+        };
+    }
+
+    let mut shared_en = base_shared_report();
+    shared_en.status = SharedConfigStatus::UnifiedWithDrift;
+    shared_en.shared_exists = true;
+    shared_en.drift_ids = vec!["llm-pi-ai".into()];
+
+    let mut app = App::new_with_locale(None, Locale::En);
+    init_app(&mut app, &inv_en, &tui_en, &shared_en);
+    app.doctor = DoctorView::Loaded(TuiDoctorReport {
+        checks: vec![TuiDoctorCheck {
+            name: "node".into(),
+            ok: true,
+            detail: "Node 24.0.0".into(),
+        }],
+        node_version: Some("24.0.0".into()),
+        dsh_version: Some("0.1.5-rc.1".into()),
+        alignment: TuiAlignment::Misaligned,
+        compat_status: Some(RangeStatus::Match),
+        ui_key_configured: true,
+        key_sources: vec!["DEEPSEEK_API_KEY".into()],
+    });
+    app.doctor_show = true;
+    app.shared_expanded = true;
+
+    for (w, h) in [(80, 24), (140, 42)] {
+        for tab in Tab::ALL {
+            app.switch_tab(tab);
+            let screen = render_to_string(&mut app, w, h);
+            assert!(
+                !has_cjk(&screen),
+                "English UI leaked CJK on {tab:?} at {w}x{h}:\n{screen}"
+            );
+        }
+        // Check modals in English have zero CJK leaks too.
+        app.switch_tab(Tab::Tui);
+        app.input_mode = InputMode::ConfirmUninstallTui {
+            version: "0.19.0".into(),
+            entry: "/managed/tui/0.19.0/bin.js".into(),
+            uninstall_path: "/managed/tui/0.19.0".into(),
+        };
+        let m1 = render_to_string(&mut app, w, h);
+        assert!(!has_cjk(&m1), "English TUI uninstall modal leaked CJK:\n{m1}");
+
+        app.input_mode = InputMode::ConfirmShared {
+            action: SharedAction::Unify(ProfileConfigPriority::WebFirst),
+        };
+        let m2 = render_to_string(&mut app, w, h);
+        assert!(!has_cjk(&m2), "English shared modal leaked CJK:\n{m2}");
+        app.input_mode = InputMode::Normal;
+    }
+
+    // Verify critical 80x24 English buttons remain visible and clickable (no truncation).
+    app.switch_tab(Tab::Launch);
+    let launch_80 = render_to_string(&mut app, 80, 24);
+    for label in [
+        "[L EN]",
+        "[R Refresh]",
+        "[q Quit]",
+        "[o] Normal Web",
+        "[x] Stop Web",
+        "[s] Safe Web",
+        "[k] Stop Safe",
+        "[t] Launch dsh-tui",
+        "[u] Safe TUI",
+        "[D] Doctor",
+        "[j] Manage dsh-tui →",
+    ] {
+        assert!(
+            launch_80.contains(label),
+            "80x24 English Launch missing {label:?}:\n{launch_80}"
+        );
+    }
+
+    app.switch_tab(Tab::Plugins);
+    let plug_80 = render_to_string(&mut app, 80, 24);
+    for label in [
+        "[W] Unify (Web)",
+        "[T] Unify (TUI)",
+        "[M] Merge drift",
+        "[U] Split",
+        "[c] Ver",
+        "[t] Off",
+        "[r] Del",
+        "[S] Sync",
+    ] {
+        assert!(
+            plug_80.contains(label),
+            "80x24 English Plugins missing {label:?}:\n{plug_80}"
+        );
+    }
+
+    // Traditional Chinese at 80x24: verify compact header & key labels fit cleanly.
+    app.set_locale(Locale::ZhTw);
+    app.switch_tab(Tab::Launch);
+    let tw_launch_80 = render_to_string(&mut app, 80, 24);
+    for label in [
+        "1 啟動",
+        "2 核心",
+        "4 外掛",
+        "5 日誌",
+        "[L 繁]",
+        "[R 重整]",
+        "[q 結束]",
+        "[o] 一般 Web",
+        "[x] 停後端",
+    ] {
+        assert!(
+            tw_launch_80.contains(label),
+            "80x24 Traditional Chinese Launch missing {label:?}:\n{tw_launch_80}"
+        );
+    }
+}
+
+#[test]
+fn fetch_error_placeholder_works_across_all_locales() {
+    use dsh_core::Locale;
+
+    for (loc, expected_placeholder) in [
+        (Locale::ZhCn, "获取失败，按 [f] 重试"),
+        (Locale::ZhTw, "取得失敗，按 [f] 重試"),
+        (Locale::En, "Fetch failed; press [f] to retry"),
+    ] {
+        let mut app = App::new_with_locale(None, loc);
+        let inv = base_inventory();
+        let tui = base_tui_inventory();
+        let shared = base_shared_report();
+        init_app(&mut app, &inv, &tui, &shared);
+        app.switch_tab(Tab::Kernel);
+        let work = app.fetch_versions(QueryKind::Core).unwrap();
+        app.handle_work_event(WorkEvent::Completed {
+            kind: work.kind,
+            result: Err("network error".into()),
+        });
+        let screen = render_to_string(&mut app, 140, 42);
+        assert!(
+            screen.contains(expected_placeholder),
+            "Missing retry placeholder for {loc:?}:\n{screen}"
+        );
+    }
+}
+
+

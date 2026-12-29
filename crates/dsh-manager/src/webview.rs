@@ -1,3 +1,5 @@
+use dsh_core::i18n::{current_locale, t};
+use dsh_core::tf;
 use dsh_core::validation::validate_backend_url;
 use dsh_core::Request;
 use serde::Serialize;
@@ -21,8 +23,8 @@ impl WebViewMode {
 
     fn label(self) -> &'static str {
         match self {
-            WebViewMode::Normal => "普通模式",
-            WebViewMode::Safe => "安全模式",
+            WebViewMode::Normal => t("普通模式", "一般模式", "Normal mode"),
+            WebViewMode::Safe => t("安全模式", "安全模式", "Safe mode"),
         }
     }
 }
@@ -153,22 +155,34 @@ pub fn resolve_webview_exe_with_env(
         if p.is_file() {
             return Ok(p.to_path_buf());
         }
-        return Err(format!("指定的 --webview-exe 不存在：{}", p.display()));
+        return Err(tf!(
+            "指定的 --webview-exe 不存在：{}",
+            "指定的 --webview-exe 不存在：{}",
+            "Specified --webview-exe does not exist: {}",
+            p.display()
+        ));
     }
     if let Some(raw) = env_override.filter(|s| !s.trim().is_empty()) {
         let p = translate_configured_path(raw, project_root);
         if p.is_file() {
             return Ok(p);
         }
-        return Err(format!("DSH_WEBVIEW_EXE 指定的文件不存在：{}", p.display()));
+        return Err(tf!(
+            "DSH_WEBVIEW_EXE 指定的文件不存在：{}",
+            "DSH_WEBVIEW_EXE 指定的檔案不存在：{}",
+            "File specified by DSH_WEBVIEW_EXE does not exist: {}",
+            p.display()
+        ));
     }
     if let Some(raw) = config_exe.filter(|s| !s.trim().is_empty()) {
         let p = translate_configured_path(raw, project_root);
         if p.is_file() {
             return Ok(p);
         }
-        return Err(format!(
+        return Err(tf!(
             "backend.json 中的 webview_exe 不存在：{}",
+            "backend.json 中的 webview_exe 不存在：{}",
+            "webview_exe in backend.json does not exist: {}",
             p.display()
         ));
     }
@@ -193,9 +207,17 @@ pub fn resolve_webview_exe_with_env(
     }
 
     Err(if wsl {
-        "未找到 WebView 外壳程序。在 Windows 端运行 build-webview.cmd 构建 target-win/release/dsh-webview.exe，或在 WSL 内运行 cargo build -p dsh-webview --release --locked。"
+        t(
+            "未找到 WebView 外壳程序。在 Windows 端运行 build-webview.cmd 构建 target-win/release/dsh-webview.exe，或在 WSL 内运行 cargo build -p dsh-webview --release --locked。",
+            "未找到 WebView 外殼程式。在 Windows 端執行 build-webview.cmd 建置 target-win/release/dsh-webview.exe，或在 WSL 內執行 cargo build -p dsh-webview --release --locked。",
+            "WebView shell binary not found. Run build-webview.cmd on Windows to build target-win/release/dsh-webview.exe, or run `cargo build -p dsh-webview --release --locked` inside WSL.",
+        )
     } else {
-        "未找到 dsh-webview 可执行文件。请先运行 cargo build -p dsh-webview --release --locked。"
+        t(
+            "未找到 dsh-webview 可执行文件。请先运行 cargo build -p dsh-webview --release --locked。",
+            "未找到 dsh-webview 執行檔。請先執行 cargo build -p dsh-webview --release --locked。",
+            "dsh-webview binary not found. Run `cargo build -p dsh-webview --release --locked` first.",
+        )
     }
     .into())
 }
@@ -206,7 +228,13 @@ fn send_json_line(stdin: &mut ChildStdin, cmd: &WebViewCommand<'_>) -> Result<()
     stdin
         .write_all(line.as_bytes())
         .and_then(|_| stdin.flush())
-        .map_err(|e| format!("向 WebView 窗口发送指令失败：{e}"))
+        .map_err(|e| {
+            tf!(
+                "向 WebView 窗口发送指令失败：{e}",
+                "向 WebView 視窗傳送指令失敗：{e}",
+                "Failed to send command to WebView window: {e}"
+            )
+        })
 }
 
 impl WebViewController for ProcessWebViewController {
@@ -248,6 +276,7 @@ impl WebViewController for ProcessWebViewController {
         let mut cmd = Command::new(&exe);
         cmd.arg("--mode")
             .arg(mode.as_arg())
+            .env("DSHM_LANG", current_locale().code())
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -280,13 +309,22 @@ impl WebViewController for ProcessWebViewController {
             }
         }
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("无法启动 WebView 窗口 {}：{e}", exe.display()))?;
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| "WebView 控制输入不可用。".to_string())?;
+        let mut child = cmd.spawn().map_err(|e| {
+            tf!(
+                "无法启动 WebView 窗口 {}：{e}",
+                "無法啟動 WebView 視窗 {}：{e}",
+                "Failed to start WebView window {}: {e}",
+                exe.display()
+            )
+        })?;
+        let mut stdin = child.stdin.take().ok_or_else(|| {
+            t(
+                "WebView 控制输入不可用。",
+                "WebView 控制輸入不可用。",
+                "WebView control stdin is unavailable.",
+            )
+            .to_string()
+        })?;
         send_json_line(
             &mut stdin,
             &WebViewCommand::Open {

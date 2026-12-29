@@ -24,7 +24,7 @@
 
 `Start-DSH.sh` 等价转发到 `Start-DSHM.sh`。脚本在源码 / 构建配置变化时自动执行 `cargo build -p dsh-manager --release --locked`。若已注册 `~/.local/bin/dshm` 软链接，可在任意目录直接运行。
 
-`--open-mode` 与启动模式正交，可组合使用（如 `./Start-DSHM.sh --safe --open-mode webview` 或 `dshm --safe --open-mode webview`）。其他参数：`--config <路径>`、`--webview-exe <路径>`、`-h/--help`、`-V/--version`。
+`--open-mode` 与 `--lang` 均与启动模式正交，可组合使用（如 `./Start-DSHM.sh --safe --open-mode webview --lang en` 或 `dshm --safe --open-mode webview --lang zh-TW`）。其他参数：`--config <路径>`、`--webview-exe <路径>`、`-h/--help`、`-V/--version`。语言优先级：`--lang` > `DSHM_LANG` > `backend.json` `lang` > 系统环境变量（`LC_ALL`/`LC_MESSAGES`/`LANGUAGE`/`LANG`）。
 
 ## Web 前端打开策略
 
@@ -62,7 +62,7 @@ panic hook 与 Drop / Resume 守卫保证失败路径也恢复终端。维护用
 
 ## 五页签与键位
 
-通用：`1`–`5` 或点击页签切换；`R` / `F5` 刷新（内核 + dsh-tui + 共享配置）；`q` / `Ctrl+C` 退出（已打开的 WebUI / 浏览器保持运行）。窄终端（<100 列）页签自动使用紧凑名。
+通用：`1`–`5` 或点击页签切换；`L` 或点击 `[L 简/繁/EN]` 实时切换界面语言（简体中文 / 繁體中文 / English）；`R` / `F5` 刷新（内核 + dsh-tui + 共享配置）；`q` / `Ctrl+C` 退出（已打开的 WebUI / 浏览器保持运行）。窄终端（<100 列）页签自动使用紧凑名。
 
 ### 1 启动与前端
 

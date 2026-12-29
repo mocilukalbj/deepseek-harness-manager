@@ -1,10 +1,16 @@
 pub mod backend;
 pub mod dsh_tui;
+pub mod i18n;
 pub mod maintenance;
 pub mod process;
 pub mod profile_config;
 pub mod semver_npm;
 pub mod validation;
+
+pub use i18n::{
+    current_locale, detect_system_locale, resolve_locale, set_global_locale, t, tr, Locale,
+    LocaleEnv, ScopedLocale,
+};
 
 pub use dsh_tui::{
     TuiAlignment, TuiCompatInfo, TuiDoctorCheck, TuiDoctorReport, TuiEntry, TuiInventory,

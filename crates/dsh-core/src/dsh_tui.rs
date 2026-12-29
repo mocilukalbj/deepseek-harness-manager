@@ -3,9 +3,11 @@
 //! managed installs under `management_home/dsh-tui/versions/`, atomic
 //! `dsh-tui`/`dst` symlink switching, and the same removal guards.
 
+use crate::i18n::t;
 use crate::maintenance::{build_temp_dir, has_dsh_bundle, ActionMessage, Maintenance, TempDirGuard};
 use crate::process::{atomic_json, ensure_private_dir, expand_tilde, read_json, read_json_or_default, resolve_path};
 use crate::semver_npm::{check_ranges, compatibility, RangeKind, RangeRow, RangeStatus};
+use crate::tf;
 use crate::validation::{exact_version, CORE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -265,17 +267,27 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
     }
 
     fn tui_at(&self, entry: &Path) -> Result<TuiMeta, String> {
-        let resolved = fs::canonicalize(entry)
-            .map_err(|_| "dsh-tui 入口未指向有效的安装。".to_string())?;
+        let resolved = fs::canonicalize(entry).map_err(|_| {
+            t(
+                "dsh-tui 入口未指向有效的安装。",
+                "dsh-tui 入口未指向有效的安裝。",
+                "dsh-tui entry does not point to a valid installation.",
+            )
+            .to_string()
+        })?;
         for root in resolved.ancestors().skip(1).take(5) {
             let pkg = root.join("package.json");
             if pkg.exists() {
                 let data: Value = read_json(&pkg)?;
                 if data.get("name").and_then(Value::as_str) == Some(TUI_PACKAGE) {
-                    let ver = data
-                        .get("version")
-                        .and_then(Value::as_str)
-                        .ok_or_else(|| "dsh-tui package.json 缺少 version 字段。".to_string())?;
+                    let ver = data.get("version").and_then(Value::as_str).ok_or_else(|| {
+                        t(
+                            "dsh-tui package.json 缺少 version 字段。",
+                            "dsh-tui package.json 缺少 version 欄位。",
+                            "dsh-tui package.json is missing the version field.",
+                        )
+                        .to_string()
+                    })?;
                     return Ok(TuiMeta {
                         version: exact_version(ver)?,
                         entry: resolved.to_string_lossy().into_owned(),
@@ -284,13 +296,23 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                 }
             }
         }
-        Err("dsh-tui 入口未指向有效的安装。".into())
+        Err(t(
+            "dsh-tui 入口未指向有效的安装。",
+            "dsh-tui 入口未指向有效的安裝。",
+            "dsh-tui entry does not point to a valid installation.",
+        )
+        .into())
     }
 
     fn current_tui(&self) -> Result<TuiMeta, String> {
-        let launcher = self
-            .resolve_launcher("dsh-tui")
-            .ok_or_else(|| "未找到 dsh-tui 启动器。".to_string())?;
+        let launcher = self.resolve_launcher("dsh-tui").ok_or_else(|| {
+            t(
+                "未找到 dsh-tui 启动器。",
+                "未找到 dsh-tui 啟動器。",
+                "dsh-tui launcher not found.",
+            )
+            .to_string()
+        })?;
         self.tui_at(&launcher)
     }
 
@@ -434,14 +456,24 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     entry.uninstall_path = Some(directory.to_string_lossy().into_owned());
                     entry.can_uninstall = !is_current;
                     entry.uninstall_reason = if is_current {
-                        "请先切换到其他 dsh-tui 版本，再卸载当前版本。".into()
+                        t(
+                            "请先切换到其他 dsh-tui 版本，再卸载当前版本。",
+                            "請先切換至其他 dsh-tui 版本，再解除安裝目前版本。",
+                            "Switch to another dsh-tui version before uninstalling the active one.",
+                        )
+                        .into()
                     } else {
                         String::new()
                     };
                 }
                 Err(err) => {
                     entry.uninstall_reason = if is_current {
-                        "请先切换到其他 dsh-tui 版本，再卸载当前版本。".into()
+                        t(
+                            "请先切换到其他 dsh-tui 版本，再卸载当前版本。",
+                            "請先切換至其他 dsh-tui 版本，再解除安裝目前版本。",
+                            "Switch to another dsh-tui version before uninstalling the active one.",
+                        )
+                        .into()
                     } else {
                         err
                     };
@@ -536,7 +568,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             current_launcher: launcher.map(|p| p.to_string_lossy().into_owned()),
             dst_launcher: dst_launcher.map(|p| p.to_string_lossy().into_owned()),
             launcher_error: if current.is_none() && managed.is_empty() {
-                Some("未找到可用的 dsh-tui 启动器。".into())
+                Some(
+                    t(
+                        "未找到可用的 dsh-tui 启动器。",
+                        "未找到可用的 dsh-tui 啟動器。",
+                        "No usable dsh-tui launcher found.",
+                    )
+                    .into(),
+                )
             } else {
                 None
             },
@@ -608,13 +647,19 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             .join(package_root(TUI_PACKAGE))
             .join("package.json");
         let installed: Value = read_json(&installed_path).map_err(|_| {
-            format!("同步完成后未找到 profiles/dsh-tui 中已安装的 dsh-tui {version}。")
+            tf!(
+                "同步完成后未找到 profiles/dsh-tui 中已安装的 dsh-tui {version}。",
+                "同步完成後未找到 profiles/dsh-tui 中已安裝的 dsh-tui {version}。",
+                "Installed dsh-tui {version} was not found under profiles/dsh-tui after sync."
+            )
         })?;
         if installed.get("name").and_then(Value::as_str) != Some(TUI_PACKAGE)
             || installed.get("version").and_then(Value::as_str) != Some(version)
         {
-            return Err(format!(
-                "profiles/dsh-tui 中 dsh-tui 的实际安装版本与目标 {version} 不一致。"
+            return Err(tf!(
+                "profiles/dsh-tui 中 dsh-tui 的实际安装版本与目标 {version} 不一致。",
+                "profiles/dsh-tui 中 dsh-tui 的實際安裝版本與目標 {version} 不一致。",
+                "Installed dsh-tui version under profiles/dsh-tui does not match target {version}."
             ));
         }
 
@@ -689,18 +734,40 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
     }
 
     fn switch_one_link(link: &Path, target: &Path) -> Result<(), String> {
-        let parent = link
-            .parent()
-            .ok_or_else(|| "启动器缺少父目录。".to_string())?;
-        fs::create_dir_all(parent).map_err(|e| format!("无法创建启动器目录：{e}"))?;
+        let parent = link.parent().ok_or_else(|| {
+            t(
+                "启动器缺少父目录。",
+                "啟動器缺少父目錄。",
+                "Launcher path has no parent directory.",
+            )
+            .to_string()
+        })?;
+        fs::create_dir_all(parent).map_err(|e| {
+            tf!(
+                "无法创建启动器目录：{e}",
+                "無法建立啟動器目錄：{e}",
+                "Failed to create launcher directory: {e}"
+            )
+        })?;
         let temporary = parent.join(format!(
             ".dsh-tui-switch-{}",
             &uuid::Uuid::new_v4().simple().to_string()[..8]
         ));
         let result = (|| -> Result<(), String> {
-            symlink(target, &temporary)
-                .map_err(|e| format!("创建临时符号链接失败：{e}"))?;
-            fs::rename(&temporary, link).map_err(|e| format!("替换启动器失败：{e}"))?;
+            symlink(target, &temporary).map_err(|e| {
+                tf!(
+                    "创建临时符号链接失败：{e}",
+                    "建立暫時符號連結失敗：{e}",
+                    "Failed to create temporary symlink: {e}"
+                )
+            })?;
+            fs::rename(&temporary, link).map_err(|e| {
+                tf!(
+                    "替换启动器失败：{e}",
+                    "替換啟動器失敗：{e}",
+                    "Failed to replace launcher: {e}"
+                )
+            })?;
             Ok(())
         })();
         let _ = fs::remove_file(&temporary);
@@ -712,9 +779,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         entries: &BTreeMap<String, PathBuf>,
         version: &str,
     ) -> Result<(), String> {
-        let primary_entry = entries
-            .get("dsh-tui")
-            .ok_or_else(|| "dsh-tui 包未声明 dsh-tui 启动入口。".to_string())?;
+        let primary_entry = entries.get("dsh-tui").ok_or_else(|| {
+            t(
+                "dsh-tui 包未声明 dsh-tui 启动入口。",
+                "dsh-tui 套件未聲明 dsh-tui 啟動入口。",
+                "dsh-tui package does not declare a dsh-tui bin entry.",
+            )
+            .to_string()
+        })?;
         let dst_entry = entries.get("dst").unwrap_or(primary_entry);
         let primary_link = self.activation_launcher("dsh-tui")?;
         let dst_link = self
@@ -729,10 +801,12 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         for link in [&primary_link, &dst_link] {
             if let Ok(meta) = fs::symlink_metadata(link) {
                 if !meta.file_type().is_symlink() {
-                    return Err(
-                        "dsh-tui 启动器是自定义普通文件，未覆盖。请先检查该启动器。"
-                            .into(),
-                    );
+                    return Err(t(
+                        "dsh-tui 启动器是自定义普通文件，未覆盖。请先检查该启动器。",
+                        "dsh-tui 啟動器是自訂一般檔案，未覆寫。請先檢查該啟動器。",
+                        "dsh-tui launcher is a custom regular file; refusing to overwrite. Inspect it first.",
+                    )
+                    .into());
                 }
             }
         }
@@ -787,7 +861,7 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
 
     fn run_tui_npm(&self, command: &[String]) -> Result<(), String> {
         let Some((cmd, base_args)) = command.split_first() else {
-            return Err("缺少 npm 命令。".into());
+            return Err(t("缺少 npm 命令。", "缺少 npm 命令。", "Missing npm command.").into());
         };
         let first_err = match self.run_streaming(cmd, base_args, None, Duration::from_secs(900)) {
             Ok(()) => return Ok(()),
@@ -811,9 +885,13 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     .split("No matching version found for ")
                     .nth(1)
                     .map(|s| s.trim_end_matches('.').split_whitespace().next().unwrap_or(s))
-                    .unwrap_or("所需的包版本");
-                Err(format!(
-                    "dsh-tui 下载失败：刷新元数据并使用独立缓存重试后，当前 npm 源仍找不到 {missing}。可能是源尚未同步，或该版本尚未发布。请稍后重试或选择其他版本；当前 dsh-tui 启动器未改变。详细信息见操作日志。"
+                    .unwrap_or_else(|| {
+                        t("所需的包版本", "所需的套件版本", "the required package version")
+                    });
+                Err(tf!(
+                    "dsh-tui 下载失败：刷新元数据并使用独立缓存重试后，当前 npm 源仍找不到 {missing}。可能是源尚未同步，或该版本尚未发布。请稍后重试或选择其他版本；当前 dsh-tui 启动器未改变。详细信息见操作日志。",
+                    "dsh-tui 下載失敗：重新整理中繼資料並使用獨立快取重試後，目前 npm 來源仍找不到 {missing}。可能是來源尚未同步，或該版本尚未發佈。請稍後重試或選擇其他版本；目前 dsh-tui 啟動器未變更。詳細資訊見操作日誌。",
+                    "dsh-tui download failed: after refreshing metadata and retrying with an isolated cache, the npm registry still cannot find {missing}. The registry may be syncing or this version is not published yet. Retry later or pick another version; the active dsh-tui launcher is unchanged. See logs for details."
                 ))
             }
         }
@@ -849,19 +927,35 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         ])?;
 
         let staged_root = stage.join(package_root(TUI_PACKAGE));
-        let staged_pkg: Value = read_json(&staged_root.join("package.json"))
-            .map_err(|_| "安装后未找到 dsh-tui 包，未切换启动器。".to_string())?;
+        let staged_pkg: Value = read_json(&staged_root.join("package.json")).map_err(|_| {
+            t(
+                "安装后未找到 dsh-tui 包，未切换启动器。",
+                "安裝後未找到 dsh-tui 套件，未切換啟動器。",
+                "dsh-tui package was not found after install; launcher unchanged.",
+            )
+            .to_string()
+        })?;
         if staged_pkg.get("name").and_then(Value::as_str) != Some(TUI_PACKAGE)
             || staged_pkg.get("version").and_then(Value::as_str) != Some(version.as_str())
         {
-            return Err("安装后的 dsh-tui 版本校验失败，未切换启动器。".into());
+            return Err(t(
+                "安装后的 dsh-tui 版本校验失败，未切换启动器。",
+                "安裝後的 dsh-tui 版本驗證失敗，未切換啟動器。",
+                "Installed dsh-tui version verification failed; launcher unchanged.",
+            )
+            .into());
         }
         let bundle_declared = has_dsh_bundle(&staged_pkg);
 
         let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
         let destination = versions_dir.join(format!("{version}-{suffix}"));
-        fs::rename(&stage, &destination)
-            .map_err(|e| format!("保存候选 dsh-tui 目录失败：{e}"))?;
+        fs::rename(&stage, &destination).map_err(|e| {
+            tf!(
+                "保存候选 dsh-tui 目录失败：{e}",
+                "儲存候選 dsh-tui 目錄失敗：{e}",
+                "Failed to save candidate dsh-tui directory: {e}"
+            )
+        })?;
         stage_guard.disarm();
 
         let root = destination.join(package_root(TUI_PACKAGE));
@@ -869,7 +963,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         let entries = bin_entries(&root, &pkg);
         let primary_entry = entries
             .get("dsh-tui")
-            .ok_or_else(|| "dsh-tui 包未声明启动入口，未切换启动器。".to_string())?
+            .ok_or_else(|| {
+                t(
+                    "dsh-tui 包未声明启动入口，未切换启动器。",
+                    "dsh-tui 套件未聲明啟動入口，未切換啟動器。",
+                    "dsh-tui package does not declare a launcher entry; launcher unchanged.",
+                )
+                .to_string()
+            })?
             .clone();
         atomic_json(
             &destination.join("ready.json"),
@@ -886,7 +987,11 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         self.activate_tui(&entries, &version)?;
 
         Ok(ActionMessage {
-            message: format!("已安装并切换至 dsh-tui {version}。"),
+            message: tf!(
+                "已安装并切换至 dsh-tui {version}。",
+                "已安裝並切換至 dsh-tui {version}。",
+                "Installed and switched to dsh-tui {version}."
+            ),
         })
     }
 
@@ -904,14 +1009,25 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                 c.version == version
                     && entry.map_or(true, |e| e == c.entry)
             })
-            .ok_or_else(|| "本机没有该 dsh-tui 版本，请先安装。".to_string())?;
+            .ok_or_else(|| {
+                t(
+                    "本机没有该 dsh-tui 版本，请先安装。",
+                    "本機沒有該 dsh-tui 版本，請先安裝。",
+                    "That dsh-tui version is not installed locally; install it first.",
+                )
+                .to_string()
+            })?;
         let root = PathBuf::from(&candidate.root);
         let pkg: Value = read_json(&root.join("package.json"))?;
         let entries = bin_entries(&root, &pkg);
         self.sync_tui_profile(&version, has_dsh_bundle(&pkg))?;
         self.activate_tui(&entries, &version)?;
         Ok(ActionMessage {
-            message: format!("已切换至 dsh-tui {version}，profile 已同步到相同版本。"),
+            message: tf!(
+                "已切换至 dsh-tui {version}，profile 已同步到相同版本。",
+                "已切換至 dsh-tui {version}，profile 已同步至相同版本。",
+                "Switched to dsh-tui {version}; profile synced to the same version."
+            ),
         })
     }
 
@@ -920,8 +1036,10 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         let pkg: Value = read_json(&Path::new(&meta.root).join("package.json"))?;
         self.sync_tui_profile(&meta.version, has_dsh_bundle(&pkg))?;
         Ok(ActionMessage {
-            message: format!(
+            message: tf!(
                 "已对齐：profiles/dsh-tui 已同步到当前 dsh-tui {}。",
+                "已對齊：profiles/dsh-tui 已同步至目前 dsh-tui {}。",
+                "Aligned: profiles/dsh-tui synced to active dsh-tui {}.",
                 meta.version
             ),
         })
@@ -936,7 +1054,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             let directory = root
                 .ancestors()
                 .nth(3)
-                .ok_or_else(|| "此 dsh-tui 的安装目录结构不受支持，不能自动卸载。".to_string())?
+                .ok_or_else(|| {
+                    t(
+                        "此 dsh-tui 的安装目录结构不受支持，不能自动卸载。",
+                        "此 dsh-tui 的安裝目錄結構不受支援，無法自動解除安裝。",
+                        "Unsupported dsh-tui installation layout; cannot uninstall automatically.",
+                    )
+                    .to_string()
+                })?
                 .to_path_buf();
             let expected = directory.join(package_root(TUI_PACKAGE));
             let dir_name = directory
@@ -947,7 +1072,12 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                 || root != expected
                 || dir_name.starts_with('.')
             {
-                return Err("此 dsh-tui 的安装目录结构不受支持，不能自动卸载。".into());
+                return Err(t(
+                    "此 dsh-tui 的安装目录结构不受支持，不能自动卸载。",
+                    "此 dsh-tui 的安裝目錄結構不受支援，無法自動解除安裝。",
+                    "Unsupported dsh-tui installation layout; cannot uninstall automatically.",
+                )
+                .into());
             }
             let scope_dir = root.parent().expect("scope dir").to_path_buf();
             Self::check_no_redirects(
@@ -960,7 +1090,11 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     directory.join("ready.json"),
                     directory.join("package.json"),
                 ],
-                "安装路径包含重定向，拒绝卸载。",
+                t(
+                    "安装路径包含重定向，拒绝卸载。",
+                    "安裝路徑包含重新導向，拒絕解除安裝。",
+                    "Installation path contains symlinks/redirects; refusing to uninstall.",
+                ),
             )?;
             let ready: TuiReady = read_json(&directory.join("ready.json"))?;
             let manifest: Value = read_json(&directory.join("package.json"))?;
@@ -974,22 +1108,44 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     != Some("dsh-tui-shell-runtime")
                 || dep_ver != Some(meta.version.as_str())
             {
-                return Err("安装记录与 dsh-tui 不一致，请刷新后重试。".into());
+                return Err(t(
+                    "安装记录与 dsh-tui 不一致，请刷新后重试。",
+                    "安裝記錄與 dsh-tui 不一致，請重新整理後重試。",
+                    "Installation record does not match dsh-tui; refresh and retry.",
+                )
+                .into());
             }
             ("managed".to_string(), directory)
         } else {
             let selection = self.tui_selection();
             let original = selection.original_entry.clone().unwrap_or_default();
             if original.is_empty() || PathBuf::from(&original) != entry {
-                return Err("外部安装：请使用原安装方式卸载。".into());
+                return Err(t(
+                    "外部安装：请使用原安装方式卸载。",
+                    "外部安裝：請使用原安裝方式解除安裝。",
+                    "External install: uninstall using its original package manager.",
+                )
+                .into());
             }
             let prefix = root
                 .ancestors()
                 .nth(4)
-                .ok_or_else(|| "外部安装：仅支持已记录的 npm 全局 dsh-tui 卸载。".to_string())?
+                .ok_or_else(|| {
+                    t(
+                        "外部安装：仅支持已记录的 npm 全局 dsh-tui 卸载。",
+                        "外部安裝：僅支援已記錄的 npm 全域 dsh-tui 解除安裝。",
+                        "External install: only recorded global npm dsh-tui installs can be uninstalled.",
+                    )
+                    .to_string()
+                })?
                 .to_path_buf();
             if root != prefix.join("lib").join(package_root(TUI_PACKAGE)) {
-                return Err("外部安装：仅支持已记录的 npm 全局 dsh-tui 卸载。".into());
+                return Err(t(
+                    "外部安装：仅支持已记录的 npm 全局 dsh-tui 卸载。",
+                    "外部安裝：僅支援已記錄的 npm 全域 dsh-tui 解除安裝。",
+                    "External install: only recorded global npm dsh-tui installs can be uninstalled.",
+                )
+                .into());
             }
             let scope_dir = root.parent().expect("scope dir").to_path_buf();
             Self::check_no_redirects(
@@ -999,7 +1155,11 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     scope_dir,
                     root.clone(),
                 ],
-                "npm 安装路径包含重定向，拒绝卸载。",
+                t(
+                    "npm 安装路径包含重定向，拒绝卸载。",
+                    "npm 安裝路徑包含重新導向，拒絕解除安裝。",
+                    "npm installation path contains symlinks/redirects; refusing to uninstall.",
+                ),
             )?;
             let pkg: Value = read_json(&root.join("package.json"))?;
             let entries = bin_entries(&root, &pkg);
@@ -1009,13 +1169,23 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     && entry_canonical.is_some()
             });
             if !valid_bin {
-                return Err("npm dsh-tui 入口声明异常，不能自动卸载。".into());
+                return Err(t(
+                    "npm dsh-tui 入口声明异常，不能自动卸载。",
+                    "npm dsh-tui 入口聲明異常，無法自動解除安裝。",
+                    "Unexpected npm dsh-tui bin declaration; cannot uninstall automatically.",
+                )
+                .into());
             }
             ("npm-global".to_string(), root)
         };
 
         if self.dsh_home.starts_with(&directory) || self.state.starts_with(&directory) {
-            return Err("安装目录包含 Harness 用户数据，拒绝卸载。".into());
+            return Err(t(
+                "安装目录包含 Harness 用户数据，拒绝卸载。",
+                "安裝目錄包含 Harness 使用者資料，拒絕解除安裝。",
+                "Installation directory contains Harness user data; refusing to uninstall.",
+            )
+            .into());
         }
         Ok((kind, directory))
     }
@@ -1024,9 +1194,12 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         for name in ["dsh-tui", "dst"] {
             if let Some(link) = self.resolve_launcher(name) {
                 if resolve_path(&link).starts_with(directory) {
-                    return Err(
-                        "不能卸载当前使用的 dsh-tui，请先切换到其他版本。".into(),
-                    );
+                    return Err(t(
+                        "不能卸载当前使用的 dsh-tui，请先切换到其他版本。",
+                        "無法解除安裝目前使用的 dsh-tui，請先切換至其他版本。",
+                        "Cannot uninstall the active dsh-tui version; switch to another version first.",
+                    )
+                    .into());
                 }
             }
         }
@@ -1036,16 +1209,33 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
     pub fn uninstall_tui(&self, version: &str, entry: &str) -> Result<ActionMessage, String> {
         let version = exact_version(version)?;
         if entry.is_empty() || !Path::new(entry).is_absolute() {
-            return Err("请选择本机列表中的具体 dsh-tui 安装。".into());
+            return Err(t(
+                "请选择本机列表中的具体 dsh-tui 安装。",
+                "請選擇本機清單中的具體 dsh-tui 安裝。",
+                "Select a specific dsh-tui installation from the local list.",
+            )
+            .into());
         }
         let inv = self.tui_inventory();
         let candidate = inv
             .versions
             .iter()
             .find(|c| c.entry == entry && c.version == version)
-            .ok_or_else(|| "该 dsh-tui 已变化或不在本机列表中，请刷新后重试。".to_string())?;
+            .ok_or_else(|| {
+                t(
+                    "该 dsh-tui 已变化或不在本机列表中，请刷新后重试。",
+                    "該 dsh-tui 已變更或不在本機清單中，請重新整理後重試。",
+                    "That dsh-tui installation changed or is no longer in the local list; refresh and retry.",
+                )
+                .to_string()
+            })?;
         if candidate.current {
-            return Err("不能卸载当前使用的 dsh-tui，请先切换到其他版本。".into());
+            return Err(t(
+                "不能卸载当前使用的 dsh-tui，请先切换到其他版本。",
+                "無法解除安裝目前使用的 dsh-tui，請先切換至其他版本。",
+                "Cannot uninstall the active dsh-tui version; switch to another version first.",
+            )
+            .into());
         }
         let meta = TuiMeta {
             version: candidate.version.clone(),
@@ -1065,24 +1255,38 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             let prefix = directory
                 .ancestors()
                 .nth(4)
-                .ok_or_else(|| "npm prefix 路径无效。".to_string())?
+                .ok_or_else(|| {
+                    t(
+                        "npm prefix 路径无效。",
+                        "npm prefix 路徑無效。",
+                        "Invalid npm prefix path.",
+                    )
+                    .to_string()
+                })?
                 .to_path_buf();
             for link_name in ["dsh-tui", "dst"] {
                 let link = prefix.join("bin").join(link_name);
                 match fs::symlink_metadata(&link) {
                     Ok(m) if m.file_type().is_symlink() => {
-                        let raw = fs::read_link(&link)
-                            .map_err(|e| format!("无法读取 npm 入口链接：{e}"))?;
+                        let raw = fs::read_link(&link).map_err(|e| {
+                            tf!(
+                                "无法读取 npm 入口链接：{e}",
+                                "無法讀取 npm 入口連結：{e}",
+                                "Failed to read npm bin symlink: {e}"
+                            )
+                        })?;
                         original_links.push((link.clone(), Some(raw.clone())));
                         if !resolve_path(&link).starts_with(&directory) {
                             saved_links.push((link, raw));
                         }
                     }
                     Ok(_) => {
-                        return Err(
-                            "npm 的 dsh-tui 入口是普通文件，拒绝覆盖；请先检查该入口。"
-                                .into(),
-                        );
+                        return Err(t(
+                            "npm 的 dsh-tui 入口是普通文件，拒绝覆盖；请先检查该入口。",
+                            "npm 的 dsh-tui 入口是一般檔案，拒絕覆寫；請先檢查該入口。",
+                            "npm's dsh-tui entry is a regular file; refusing to overwrite. Inspect it first.",
+                        )
+                        .into());
                     }
                     Err(_) => original_links.push((link, None)),
                 }
@@ -1091,21 +1295,43 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         }
 
         if self.tui_at(Path::new(entry))? != meta {
-            return Err("卸载前 dsh-tui 信息发生变化，请刷新后重试。".into());
+            return Err(t(
+                "卸载前 dsh-tui 信息发生变化，请刷新后重试。",
+                "解除安裝前 dsh-tui 資訊發生變更，請重新整理後重試。",
+                "dsh-tui metadata changed before uninstall; refresh and retry.",
+            )
+            .into());
         }
         if self.tui_removal_target(&meta)? != (kind.clone(), directory.clone()) {
-            return Err("卸载前 dsh-tui 安装位置发生变化，请刷新后重试。".into());
+            return Err(t(
+                "卸载前 dsh-tui 安装位置发生变化，请刷新后重试。",
+                "解除安裝前 dsh-tui 安裝位置發生變更，請重新整理後重試。",
+                "dsh-tui installation path changed before uninstall; refresh and retry.",
+            )
+            .into());
         }
         self.guard_tui_removal(&directory)?;
 
         for (link, original) in &original_links {
             let current = match fs::symlink_metadata(link) {
                 Ok(m) if m.file_type().is_symlink() => fs::read_link(link).ok(),
-                Ok(_) => return Err("卸载前 npm 入口发生变化，请刷新后重试。".into()),
+                Ok(_) => {
+                    return Err(t(
+                        "卸载前 npm 入口发生变化，请刷新后重试。",
+                        "解除安裝前 npm 入口發生變更，請重新整理後重試。",
+                        "npm entry changed before uninstall; refresh and retry.",
+                    )
+                    .into());
+                }
                 Err(_) => None,
             };
             if current != *original {
-                return Err("卸载前 npm 入口发生变化，请刷新后重试。".into());
+                return Err(t(
+                    "卸载前 npm 入口发生变化，请刷新后重试。",
+                    "解除安裝前 npm 入口發生變更，請重新整理後重試。",
+                    "npm entry changed before uninstall; refresh and retry.",
+                )
+                .into());
             }
         }
 
@@ -1138,13 +1364,19 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                             .unwrap_or(false)
                             && fs::read_link(link).ok().as_ref() == Some(target);
                         if !unchanged {
-                            return Err(
-                                "卸载期间 dsh-tui 入口发生变化，已保留现有入口，请检查后再启动。"
-                                    .into(),
-                            );
+                            return Err(t(
+                                "卸载期间 dsh-tui 入口发生变化，已保留现有入口，请检查后再启动。",
+                                "解除安裝期間 dsh-tui 入口發生變更，已保留現有入口，請檢查後再啟動。",
+                                "dsh-tui entry changed during uninstall; kept existing entry. Inspect before launching.",
+                            )
+                            .into());
                         }
                     } else {
-                        return Err(format!("恢复 dsh-tui 入口失败：{err}"));
+                        return Err(tf!(
+                            "恢复 dsh-tui 入口失败：{err}",
+                            "還原 dsh-tui 入口失敗：{err}",
+                            "Failed to restore dsh-tui entry: {err}"
+                        ));
                     }
                 }
             }
@@ -1152,7 +1384,12 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                 return Err(err.into_message());
             }
             if directory.exists() {
-                return Err("npm 未移除该 dsh-tui，请查看操作日志。".into());
+                return Err(t(
+                    "npm 未移除该 dsh-tui，请查看操作日志。",
+                    "npm 未移除該 dsh-tui，請檢視操作日誌。",
+                    "npm did not remove that dsh-tui installation; see operation logs.",
+                )
+                .into());
             }
         }
 
@@ -1166,8 +1403,10 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         }
 
         Ok(ActionMessage {
-            message: format!(
-                "已卸载 dsh-tui {version}。会话、配置与插件数据已保留。"
+            message: tf!(
+                "已卸载 dsh-tui {version}。会话、配置与插件数据已保留。",
+                "已解除安裝 dsh-tui {version}。工作階段、設定與外掛資料已保留。",
+                "Uninstalled dsh-tui {version}. Sessions, config, and plugin data were preserved."
             ),
         })
     }
@@ -1193,8 +1432,13 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             ok: node_path.is_some(),
             detail: match (&node_path, &node_version) {
                 (Some(_), Some(v)) => format!("Node {v}"),
-                (Some(_), None) => "已找到 Node，但版本无法读取。".into(),
-                _ => "未找到 Node。".into(),
+                (Some(_), None) => t(
+                    "已找到 Node，但版本无法读取。",
+                    "已找到 Node，但無法讀取版本。",
+                    "Node found, but its version could not be read.",
+                )
+                .into(),
+                _ => t("未找到 Node。", "未找到 Node。", "Node not found.").into(),
             },
         });
 
@@ -1203,8 +1447,18 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             name: "dsh".into(),
             ok: core.is_some(),
             detail: match &core {
-                Some(c) => format!("当前内核 {}", c.version),
-                None => "未找到当前内核。".into(),
+                Some(c) => tf!(
+                    "当前内核 {}",
+                    "目前核心 {}",
+                    "Active kernel {}",
+                    c.version
+                ),
+                None => t(
+                    "未找到当前内核。",
+                    "未找到目前核心。",
+                    "No active kernel found.",
+                )
+                .into(),
             },
         });
 
@@ -1213,9 +1467,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             name: "pnpm".into(),
             ok: pnpm_path.is_some(),
             detail: if pnpm_path.is_some() {
-                "已找到 pnpm。".into()
+                t("已找到 pnpm。", "已找到 pnpm。", "pnpm found.").into()
             } else {
-                "未找到 pnpm（插件管理需要它）。".into()
+                t(
+                    "未找到 pnpm（插件管理需要它）。",
+                    "未找到 pnpm（外掛管理需要它）。",
+                    "pnpm not found (required for plugin management).",
+                )
+                .into()
             },
         });
 
@@ -1225,11 +1484,30 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             name: "alignment".into(),
             ok: alignment_ok,
             detail: match inv.alignment {
-                TuiAlignment::Aligned => "profiles/dsh-tui 与当前启动器版本一致。".into(),
-                TuiAlignment::Misaligned => "profiles/dsh-tui 与当前启动器版本不一致，可执行对齐。".into(),
-                TuiAlignment::ProfileMissing => "profiles/dsh-tui 未配置 dsh-tui。".into(),
-                TuiAlignment::NotInstalled => "未安装 dsh-tui。".into(),
-                TuiAlignment::Unknown => "对齐状态未知。".into(),
+                TuiAlignment::Aligned => t(
+                    "profiles/dsh-tui 与当前启动器版本一致。",
+                    "profiles/dsh-tui 與目前啟動器版本一致。",
+                    "profiles/dsh-tui matches the active launcher version.",
+                )
+                .into(),
+                TuiAlignment::Misaligned => t(
+                    "profiles/dsh-tui 与当前启动器版本不一致，可执行对齐。",
+                    "profiles/dsh-tui 與目前啟動器版本不一致，可執行對齊。",
+                    "profiles/dsh-tui differs from the active launcher; run Align.",
+                )
+                .into(),
+                TuiAlignment::ProfileMissing => t(
+                    "profiles/dsh-tui 未配置 dsh-tui。",
+                    "profiles/dsh-tui 未設定 dsh-tui。",
+                    "dsh-tui is not configured in profiles/dsh-tui.",
+                )
+                .into(),
+                TuiAlignment::NotInstalled => {
+                    t("未安装 dsh-tui。", "未安裝 dsh-tui。", "dsh-tui is not installed.").into()
+                }
+                TuiAlignment::Unknown => {
+                    t("对齐状态未知。", "對齊狀態未知。", "Alignment status is unknown.").into()
+                }
             },
         });
 
@@ -1243,29 +1521,66 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                     .map(|m| m.entry == c.entry.clone().unwrap_or_default())
                     .unwrap_or(false);
                 let source = if from_profile {
-                    "profiles/dsh-tui 实装运行时"
+                    t(
+                        "profiles/dsh-tui 实装运行时",
+                        "profiles/dsh-tui 實際執行階段",
+                        "installed profiles/dsh-tui runtime",
+                    )
                 } else {
-                    "当前启动器"
+                    t("当前启动器", "目前啟動器", "active launcher")
                 };
-                format!(
-                    "已检查{source} dsh-tui {}",
-                    c.version.as_deref().unwrap_or("未知版本")
+                let ver = c
+                    .version
+                    .as_deref()
+                    .unwrap_or_else(|| t("未知版本", "未知版本", "unknown version"));
+                tf!(
+                    "已检查{source} dsh-tui {ver}",
+                    "已檢查{source} dsh-tui {ver}",
+                    "Checked {source} dsh-tui {ver}"
                 )
             }
-            None => "没有可检查的 dsh-tui 安装".to_string(),
+            None => t(
+                "没有可检查的 dsh-tui 安装",
+                "沒有可檢查的 dsh-tui 安裝",
+                "No dsh-tui installation to check",
+            )
+            .to_string(),
         };
         checks.push(TuiDoctorCheck {
             name: "compat".into(),
             ok: compat_status == Some(RangeStatus::Match),
             detail: match compat_status {
-                Some(RangeStatus::Match) => format!("{compat_subject}声明兼容当前内核。"),
-                Some(RangeStatus::Mismatch) => format!("{compat_subject}不兼容当前内核。"),
-                Some(RangeStatus::Invalid) => format!("{compat_subject}的兼容声明无效。"),
-                Some(RangeStatus::Unknown) => format!("{compat_subject}与当前内核兼容性未知。"),
-                Some(RangeStatus::Undeclared) => {
-                    format!("{compat_subject}未声明内核兼容范围。")
-                }
-                None => "没有可检查的 dsh-tui 安装。".into(),
+                Some(RangeStatus::Match) => tf!(
+                    "{compat_subject}声明兼容当前内核。",
+                    "{compat_subject}聲明相容於目前核心。",
+                    "{compat_subject}: declared compatible with active kernel."
+                ),
+                Some(RangeStatus::Mismatch) => tf!(
+                    "{compat_subject}不兼容当前内核。",
+                    "{compat_subject}不相容於目前核心。",
+                    "{compat_subject}: incompatible with active kernel."
+                ),
+                Some(RangeStatus::Invalid) => tf!(
+                    "{compat_subject}的兼容声明无效。",
+                    "{compat_subject}的相容聲明無效。",
+                    "{compat_subject}: invalid compatibility declaration."
+                ),
+                Some(RangeStatus::Unknown) => tf!(
+                    "{compat_subject}与当前内核兼容性未知。",
+                    "{compat_subject}與目前核心相容性未知。",
+                    "{compat_subject}: compatibility with active kernel is unknown."
+                ),
+                Some(RangeStatus::Undeclared) => tf!(
+                    "{compat_subject}未声明内核兼容范围。",
+                    "{compat_subject}未聲明核心相容範圍。",
+                    "{compat_subject}: no kernel compatibility range declared."
+                ),
+                None => t(
+                    "没有可检查的 dsh-tui 安装。",
+                    "沒有可檢查的 dsh-tui 安裝。",
+                    "No dsh-tui installation available to check.",
+                )
+                .into(),
             },
         });
 
@@ -1322,15 +1637,27 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             ok: credentials_present,
             detail: if credentials_present {
                 if credential_names.is_empty() {
-                    "已检测到 .credentials.yaml（仅报告存在性，不读取密钥值）。".into()
+                    t(
+                        "已检测到 .credentials.yaml（仅报告存在性，不读取密钥值）。",
+                        "已偵測到 .credentials.yaml（僅回報存在性，不讀取金鑰值）。",
+                        "Detected .credentials.yaml (presence only; secret values are never read).",
+                    )
+                    .into()
                 } else {
-                    format!(
+                    tf!(
                         "已检测到 .credentials.yaml，配置项名称：{}（不读取密钥值）。",
+                        "已偵測到 .credentials.yaml，設定項名稱：{}（不讀取金鑰值）。",
+                        "Detected .credentials.yaml with keys: {} (secret values are never read).",
                         credential_names.join(", ")
                     )
                 }
             } else {
-                "未检测到 .credentials.yaml。".into()
+                t(
+                    "未检测到 .credentials.yaml。",
+                    "未偵測到 .credentials.yaml。",
+                    ".credentials.yaml not found.",
+                )
+                .into()
             },
         });
         if credentials_present && !key_sources.iter().any(|s| s == ".credentials.yaml") {
@@ -1342,12 +1669,19 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             name: "ui_key".into(),
             ok: ui_key_configured,
             detail: if ui_key_configured {
-                format!(
+                tf!(
                     "已配置密钥来源：{}（仅报告是否配置）。",
+                    "已設定金鑰來源：{}（僅回報是否設定）。",
+                    "Configured key sources: {} (presence only).",
                     key_sources.join(", ")
                 )
             } else {
-                "未检测到已配置的密钥环境变量或 .credentials.yaml。".into()
+                t(
+                    "未检测到已配置的密钥环境变量或 .credentials.yaml。",
+                    "未偵測到已設定的金鑰環境變數或 .credentials.yaml。",
+                    "No API key environment variables or .credentials.yaml detected.",
+                )
+                .into()
             },
         });
 
@@ -1391,14 +1725,26 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                 return Ok(m);
             }
         }
-        current.ok_or_else(|| "未找到 dsh-tui 启动器，请先安装 dsh-tui。".to_string())
+        current.ok_or_else(|| {
+            t(
+                "未找到 dsh-tui 启动器，请先安装 dsh-tui。",
+                "未找到 dsh-tui 啟動器，請先安裝 dsh-tui。",
+                "dsh-tui launcher not found; install dsh-tui first.",
+            )
+            .to_string()
+        })
     }
 
     pub fn prepare_tui_launch(&self, safe: bool) -> Result<TuiLaunchPlan, String> {
         if !safe {
-            let launcher = self
-                .resolve_launcher("dsh-tui")
-                .ok_or_else(|| "未找到 dsh-tui 启动器，请先安装 dsh-tui。".to_string())?;
+            let launcher = self.resolve_launcher("dsh-tui").ok_or_else(|| {
+                t(
+                    "未找到 dsh-tui 启动器，请先安装 dsh-tui。",
+                    "未找到 dsh-tui 啟動器，請先安裝 dsh-tui。",
+                    "dsh-tui launcher not found; install dsh-tui first.",
+                )
+                .to_string()
+            })?;
             let version = self.current_tui().ok().map(|m| m.version);
             let mut env = self.get_env();
             env.insert(
@@ -1445,10 +1791,20 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             .parent()
             .expect("link parent")
             .to_path_buf();
-        fs::create_dir_all(&link_parent)
-            .map_err(|e| format!("无法创建安全模式 profile 目录：{e}"))?;
-        symlink(Path::new(&meta.root), link_parent.join("dsh-tui"))
-            .map_err(|e| format!("无法链接安全模式 dsh-tui 运行时：{e}"))?;
+        fs::create_dir_all(&link_parent).map_err(|e| {
+            tf!(
+                "无法创建安全模式 profile 目录：{e}",
+                "無法建立安全模式 profile 目錄：{e}",
+                "Failed to create safe-mode profile directory: {e}"
+            )
+        })?;
+        symlink(Path::new(&meta.root), link_parent.join("dsh-tui")).map_err(|e| {
+            tf!(
+                "无法链接安全模式 dsh-tui 运行时：{e}",
+                "無法連結安全模式 dsh-tui 執行階段：{e}",
+                "Failed to symlink safe-mode dsh-tui runtime: {e}"
+            )
+        })?;
 
         let mut env = self.get_env();
         env.remove("NODE_OPTIONS");

@@ -6,8 +6,10 @@
 //! so merging preserves the source bytes of every surviving block.
 
 use crate::dsh_tui::TUI_PACKAGE;
+use crate::i18n::t;
 use crate::maintenance::{ensure_bundles_array, has_dsh_bundle, ActionMessage, Maintenance};
 use crate::process::read_json;
+use crate::tf;
 use crate::validation::{exact_version, package_name, CORE};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -438,21 +440,38 @@ pub fn parse_patch(text: &str) -> Result<ParsedPatch, String> {
                 // items is not a valid single document; fail closed
                 // instead of silently treating the items as blocks.
                 if saw_empty_sequence {
-                    return Err(
-                        "补丁文件在 [] 空序列之后又出现顶层序列项，拒绝处理。"
-                            .into(),
-                    );
+                    return Err(t(
+                        "补丁文件在 [] 空序列之后又出现顶层序列项，拒绝处理。",
+                        "修補檔案在 [] 空序列之後又出現頂層序列項目，拒絕處理。",
+                        "Patch file has top-level sequence items after an empty [] sequence; refusing to process.",
+                    )
+                    .into());
                 }
                 current = Some(line.to_string());
                 continue;
             }
-            return Err("补丁文件不是顶层序列，拒绝处理。".into());
+            return Err(t(
+                "补丁文件不是顶层序列，拒绝处理。",
+                "修補檔案不是頂層序列，拒絕處理。",
+                "Patch file is not a top-level YAML sequence; refusing to process.",
+            )
+            .into());
         }
         if content == "[]" {
-            return Err("补丁文件在序列项之后出现 []，拒绝处理。".into());
+            return Err(t(
+                "补丁文件在序列项之后出现 []，拒绝处理。",
+                "修補檔案在序列項目之後出現 []，拒絕處理。",
+                "Patch file contains [] after sequence items; refusing to process.",
+            )
+            .into());
         }
         if content.starts_with('\t') {
-            return Err("补丁文件包含制表符缩进，拒绝处理。".into());
+            return Err(t(
+                "补丁文件包含制表符缩进，拒绝处理。",
+                "修補檔案包含 Tab 縮排，拒絕處理。",
+                "Patch file uses tab indentation; refusing to process.",
+            )
+            .into());
         }
         if is_block_start {
             if let Some(done) = current.take() {
@@ -506,10 +525,22 @@ fn now_timestamp() -> String {
 }
 
 fn write_private_atomic(path: &Path, content: &str) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("路径缺少父目录：{}", path.display()))?;
-    fs::create_dir_all(parent).map_err(|e| format!("无法创建目录 {}：{e}", parent.display()))?;
+    let parent = path.parent().ok_or_else(|| {
+        tf!(
+            "路径缺少父目录：{}",
+            "路徑缺少父目錄：{}",
+            "Path has no parent directory: {}",
+            path.display()
+        )
+    })?;
+    fs::create_dir_all(parent).map_err(|e| {
+        tf!(
+            "无法创建目录 {}：{e}",
+            "無法建立目錄 {}：{e}",
+            "Failed to create directory {}: {e}",
+            parent.display()
+        )
+    })?;
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -521,13 +552,39 @@ fn write_private_atomic(path: &Path, content: &str) -> Result<(), String> {
             .create_new(true)
             .mode(0o600)
             .open(&temp)
-            .map_err(|e| format!("无法创建临时文件 {}：{e}", temp.display()))?;
-        file.write_all(content.as_bytes())
-            .map_err(|e| format!("写入失败 {}：{e}", temp.display()))?;
-        file.flush()
-            .map_err(|e| format!("刷新失败 {}：{e}", temp.display()))?;
+            .map_err(|e| {
+                tf!(
+                    "无法创建临时文件 {}：{e}",
+                    "無法建立暫存檔 {}：{e}",
+                    "Failed to create temporary file {}: {e}",
+                    temp.display()
+                )
+            })?;
+        file.write_all(content.as_bytes()).map_err(|e| {
+            tf!(
+                "写入失败 {}：{e}",
+                "寫入失敗 {}：{e}",
+                "Failed to write {}: {e}",
+                temp.display()
+            )
+        })?;
+        file.flush().map_err(|e| {
+            tf!(
+                "刷新失败 {}：{e}",
+                "重新整理緩衝區失敗 {}：{e}",
+                "Failed to flush {}: {e}",
+                temp.display()
+            )
+        })?;
         drop(file);
-        fs::rename(&temp, path).map_err(|e| format!("原子替换失败 {}：{e}", path.display()))?;
+        fs::rename(&temp, path).map_err(|e| {
+            tf!(
+                "原子替换失败 {}：{e}",
+                "原子替換失敗 {}：{e}",
+                "Failed to atomically replace {}: {e}",
+                path.display()
+            )
+        })?;
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
         Ok(())
     })();
@@ -538,26 +595,56 @@ fn write_private_atomic(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn backup_private_file(path: &Path, timestamp: &str) -> Result<PathBuf, String> {
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| format!("路径缺少文件名：{}", path.display()))?;
+    let file_name = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        tf!(
+            "路径缺少文件名：{}",
+            "路徑缺少檔名：{}",
+            "Path has no file name: {}",
+            path.display()
+        )
+    })?;
     let mut destination = path.with_file_name(format!("{file_name}.bak-{timestamp}"));
     if destination.exists() {
         let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
         destination = path.with_file_name(format!("{file_name}.bak-{timestamp}-{suffix}"));
     }
-    let payload = fs::read(path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+    let payload = fs::read(path).map_err(|e| {
+        tf!(
+            "无法读取 {}：{e}",
+            "無法讀取 {}：{e}",
+            "Failed to read {}: {e}",
+            path.display()
+        )
+    })?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&destination)
-        .map_err(|e| format!("无法创建备份 {}：{e}", destination.display()))?;
-    file.write_all(&payload)
-        .map_err(|e| format!("写入备份失败 {}：{e}", destination.display()))?;
-    file.flush()
-        .map_err(|e| format!("刷新备份失败 {}：{e}", destination.display()))?;
+        .map_err(|e| {
+            tf!(
+                "无法创建备份 {}：{e}",
+                "無法建立備份 {}：{e}",
+                "Failed to create backup {}: {e}",
+                destination.display()
+            )
+        })?;
+    file.write_all(&payload).map_err(|e| {
+        tf!(
+            "写入备份失败 {}：{e}",
+            "寫入備份失敗 {}：{e}",
+            "Failed to write backup {}: {e}",
+            destination.display()
+        )
+    })?;
+    file.flush().map_err(|e| {
+        tf!(
+            "刷新备份失败 {}：{e}",
+            "重新整理備份緩衝區失敗 {}：{e}",
+            "Failed to flush backup {}: {e}",
+            destination.display()
+        )
+    })?;
     Ok(destination)
 }
 
@@ -565,7 +652,12 @@ fn read_patch_file(path: &Path) -> Result<Option<ParsedPatch>, String> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(parse_patch(&text).map_err(|e| format!("{}：{e}", path.display()))?)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("无法读取 {}：{e}", path.display())),
+        Err(e) => Err(tf!(
+            "无法读取 {}：{e}",
+            "無法讀取 {}：{e}",
+            "Failed to read {}: {e}",
+            path.display()
+        )),
     }
 }
 
@@ -929,8 +1021,10 @@ fn validate_mergeable(parsed: &ParsedPatch, label: &str) -> Result<(), String> {
             // flow sequence) cannot be merged item by item; fail
             // closed instead of guessing at its meaning.
             if block.insert_value_invalid {
-                return Err(format!(
-                    "{label}存在值非法的 insert 条目（仅允许空序列或 []），拒绝合并。"
+                return Err(tf!(
+                    "{label}存在值非法的 insert 条目（仅允许空序列或 []），拒绝合并。",
+                    "{label}存在值無效的 insert 項目（僅允許空序列或 []），拒絕合併。",
+                    "{label} contains an insert entry with an invalid value (only empty sequence or [] is allowed); refusing to merge."
                 ));
             }
             // Insert blocks may omit the top-level id (root insert) or
@@ -939,18 +1033,28 @@ fn validate_mergeable(parsed: &ParsedPatch, label: &str) -> Result<(), String> {
             let inserted = seen_inserted.entry(block.id.clone()).or_default();
             for nested_id in &block.insert_ids {
                 if !inserted.insert(nested_id.clone()) {
-                    return Err(format!(
-                        "{label}存在重复 insert id 的条目，拒绝合并。"
+                    return Err(tf!(
+                        "{label}存在重复 insert id 的条目，拒绝合并。",
+                        "{label}存在重複 insert id 的項目，拒絕合併。",
+                        "{label} contains duplicate insert id entries; refusing to merge."
                     ));
                 }
             }
             continue;
         }
         let Some(id) = &block.id else {
-            return Err(format!("{label}存在缺少 id 的条目，拒绝合并。"));
+            return Err(tf!(
+                "{label}存在缺少 id 的条目，拒绝合并。",
+                "{label}存在缺少 id 的項目，拒絕合併。",
+                "{label} contains an entry missing an id; refusing to merge."
+            ));
         };
         if !seen.insert(id.clone()) {
-            return Err(format!("{label}存在重复 id 的条目，拒绝合并。"));
+            return Err(tf!(
+                "{label}存在重复 id 的条目，拒绝合并。",
+                "{label}存在重複 id 的項目，拒絕合併。",
+                "{label} contains duplicate id entries; refusing to merge."
+            ));
         }
     }
     Ok(())
@@ -1091,13 +1195,16 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         let tui_path = self.profile_patch_path(TUI_PROFILE)?;
         let (shared, web, tui) = self.load_three_patches()?;
         if let Some(p) = &shared {
-            validate_mergeable(p, "共享配置")?;
+            validate_mergeable(p, t("共享配置", "共用設定", "Shared config"))?;
         }
         if let Some(p) = &web {
-            validate_mergeable(p, "web profile 补丁")?;
+            validate_mergeable(p, t("web profile 补丁", "web profile 修補檔", "web profile patch"))?;
         }
         if let Some(p) = &tui {
-            validate_mergeable(p, "dsh-tui profile 补丁")?;
+            validate_mergeable(
+                p,
+                t("dsh-tui profile 补丁", "dsh-tui profile 修補檔", "dsh-tui profile patch"),
+            )?;
         }
 
         // Every read, parse and validation passed; only now stop the
@@ -1117,8 +1224,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         let mut backups = Vec::new();
         for path in [&shared_path, &web_path, &tui_path] {
             if path.is_file() {
-                let content = fs::read(path)
-                    .map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+                let content = fs::read(path).map_err(|e| {
+                    tf!(
+                        "无法读取 {}：{e}",
+                        "無法讀取 {}：{e}",
+                        "Failed to read {}: {e}",
+                        path.display()
+                    )
+                })?;
                 if !content.is_empty() {
                     backups.push(backup_private_file(path, &timestamp)?);
                 }
@@ -1233,8 +1346,10 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         }
 
         Ok(ActionMessage {
-            message: format!(
+            message: tf!(
                 "已统一共享配置：合并 {merged_count} 项（优先 {priority_label}），生成 {} 个备份；普通后端保持停止。",
+                "已整合共用設定：合併 {merged_count} 項（優先 {priority_label}），建立 {} 個備份；一般後端保持停止。",
+                "Unified shared config: merged {merged_count} entries ({priority_label} priority), created {} backup(s); normal backend remains stopped.",
                 backups.len()
             ),
         })
@@ -1244,9 +1359,19 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         let shared_path = self.shared_patch_path();
         let shared_text = fs::read_to_string(&shared_path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "共享配置不存在，无法拆回。".to_string()
+                t(
+                    "共享配置不存在，无法拆回。",
+                    "共用設定不存在，無法拆回。",
+                    "Shared config does not exist; cannot split.",
+                )
+                .to_string()
             } else {
-                format!("无法读取 {}：{e}", shared_path.display())
+                tf!(
+                    "无法读取 {}：{e}",
+                    "無法讀取 {}：{e}",
+                    "Failed to read {}: {e}",
+                    shared_path.display()
+                )
             }
         })?;
         let parsed = parse_patch(&shared_text)?;
@@ -1278,8 +1403,14 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         for profile in [WEB_PROFILE, TUI_PROFILE] {
             let path = self.profile_patch_path(profile)?;
             if path.is_file() {
-                let content = fs::read(&path)
-                    .map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+                let content = fs::read(&path).map_err(|e| {
+                    tf!(
+                        "无法读取 {}：{e}",
+                        "無法讀取 {}：{e}",
+                        "Failed to read {}: {e}",
+                        path.display()
+                    )
+                })?;
                 if !content.is_empty() {
                     backups.push(backup_private_file(&path, &timestamp)?);
                 }
@@ -1313,18 +1444,30 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             write_private_atomic(&dir.join(PATCH_FILE), &body)?;
             written.push(profile);
         }
-        fs::remove_file(&shared_path)
-            .map_err(|e| format!("无法移除共享配置 {}：{e}", shared_path.display()))?;
+        fs::remove_file(&shared_path).map_err(|e| {
+            tf!(
+                "无法移除共享配置 {}：{e}",
+                "無法移除共用設定 {}：{e}",
+                "Failed to remove shared config {}: {e}",
+                shared_path.display()
+            )
+        })?;
 
         let drift_note = if has_drift {
-            "；检测到 profile 本地漂移条目，已合并保留本地覆盖项"
+            t(
+                "；检测到 profile 本地漂移条目，已合并保留本地覆盖项",
+                "；偵測到 profile 本機漂移項目，已合併保留本機覆寫項",
+                "; profile-local drift entries were detected and preserved",
+            )
         } else {
             ""
         };
+        let written_joined = written.join(t(" 与 ", " 與 ", " and "));
         Ok(ActionMessage {
-            message: format!(
-                "已拆回独立配置：{count} 项已回写 {} profile{drift_note}，共生成 {} 个备份；普通后端保持停止。",
-                written.join(" 与 "),
+            message: tf!(
+                "已拆回独立配置：{count} 项已回写 {written_joined} profile{drift_note}，共生成 {} 个备份；普通后端保持停止。",
+                "已拆回獨立設定：{count} 項已寫回 {written_joined} profile{drift_note}，共建立 {} 個備份；一般後端保持停止。",
+                "Split into separate configs: wrote {count} entries back to {written_joined} profile(s){drift_note}, created {} backup(s); normal backend remains stopped.",
                 backups.len()
             ),
         })
@@ -1337,17 +1480,29 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
         package: &str,
     ) -> Result<ActionMessage, String> {
         if from_profile == to_profile {
-            return Err("来源与目标 profile 相同，无需同步。".into());
+            return Err(t(
+                "来源与目标 profile 相同，无需同步。",
+                "來源與目標 profile 相同，無需同步。",
+                "Source and target profiles are identical; nothing to sync.",
+            )
+            .into());
         }
         let name = package_name(package)?;
         if name == TUI_PACKAGE {
-            return Err(
-                "dsh-tui 由专用管理引擎管理，请通过 dsh-tui 安装、切换或卸载操作处理。"
-                    .into(),
-            );
+            return Err(t(
+                "dsh-tui 由专用管理引擎管理，请通过 dsh-tui 安装、切换或卸载操作处理。",
+                "dsh-tui 由專用管理引擎管理，請透過 dsh-tui 安裝、切換或解除安裝操作處理。",
+                "dsh-tui is managed by its dedicated engine; install, switch, or uninstall it via dsh-tui management.",
+            )
+            .into());
         }
         if name == CORE || name.starts_with("@deepseek-ai/dsh-") {
-            return Err("官方内核组件随内核统一管理，不能同步。".into());
+            return Err(t(
+                "官方内核组件随内核统一管理，不能同步。",
+                "官方核心元件隨核心統一管理，不可同步。",
+                "Official kernel components are managed with the kernel and cannot be synced.",
+            )
+            .into());
         }
         let from_path = self.profile_path(from_profile)?;
         let to_path = self.profile_path(to_profile)?;
@@ -1358,10 +1513,22 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             .and_then(|d| d.get(&name))
             .and_then(Value::as_str)
             .map(str::to_string)
-            .ok_or_else(|| "来源 profile 中不存在此插件。".to_string())?;
+            .ok_or_else(|| {
+                t(
+                    "来源 profile 中不存在此插件。",
+                    "來源 profile 中不存在此外掛。",
+                    "Plugin does not exist in the source profile.",
+                )
+                .to_string()
+            })?;
         let is_local = spec.starts_with("link:") || spec.starts_with("file:");
         if !is_local && exact_version(&spec).is_err() {
-            return Err("仅支持按精确版本或 link:/file: 规格同步插件。".into());
+            return Err(t(
+                "仅支持按精确版本或 link:/file: 规格同步插件。",
+                "僅支援依精確版本或 link:/file: 規格同步外掛。",
+                "Only exact versions or link:/file: specs can be synced.",
+            )
+            .into());
         }
 
         let source_installed: Value = read_json(
@@ -1370,11 +1537,23 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
                 .join(&name)
                 .join("package.json"),
         )
-        .map_err(|_| "来源插件未安装，无法同步。请先在来源 profile 中安装它。".to_string())?;
+        .map_err(|_| {
+            t(
+                "来源插件未安装，无法同步。请先在来源 profile 中安装它。",
+                "來源外掛未安裝，無法同步。請先於來源 profile 中安裝。",
+                "Source plugin is not installed; install it in the source profile first.",
+            )
+            .to_string()
+        })?;
         let declares_ui = source_installed.get("dsh").and_then(|d| d.get("ui")).is_some()
             || source_installed.get("ui").is_some();
         if declares_ui {
-            return Err("UI 插件与前端绑定，不能跨 profile 同步。".into());
+            return Err(t(
+                "UI 插件与前端绑定，不能跨 profile 同步。",
+                "UI 外掛與前端綁定，不可跨 profile 同步。",
+                "UI plugins are tied to a frontend and cannot be synced across profiles.",
+            )
+            .into());
         }
         let source_enabled = source_data
             .get("dsh")
@@ -1423,9 +1602,12 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             .and_then(Value::as_str)
             .map(str::to_string);
         if recorded.is_none() {
-            return Err(
-                "同步后的目标 profile 未记录此插件，请刷新并查看日志；未自动启用。".into(),
-            );
+            return Err(t(
+                "同步后的目标 profile 未记录此插件，请刷新并查看日志；未自动启用。",
+                "同步後的目標 profile 未記錄此外掛，請重新整理並檢視日誌；未自動啟用。",
+                "Target profile did not record this plugin after sync; refresh and inspect logs (not auto-enabled).",
+            )
+            .into());
         }
         if source_enabled {
             if let Ok(installed) = read_json::<Value>(
@@ -1447,8 +1629,10 @@ impl<H: crate::maintenance::HostOps> Maintenance<H> {
             }
         }
         Ok(ActionMessage {
-            message: format!(
-                "已将插件 {name} 从 {from_profile} 同步到 {to_profile}（规格 {spec}）。"
+            message: tf!(
+                "已将插件 {name} 从 {from_profile} 同步到 {to_profile}（规格 {spec}）。",
+                "已將外掛 {name} 從 {from_profile} 同步至 {to_profile}（規格 {spec}）。",
+                "Synced plugin {name} from {from_profile} to {to_profile} (spec {spec})."
             ),
         })
     }

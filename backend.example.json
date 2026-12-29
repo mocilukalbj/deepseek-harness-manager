@@ -2,5 +2,6 @@
   "home": "/home/your-linux-user",
   "port": 3080,
   "safe_port": 3081,
-  "web_open_mode": "browser"
+  "web_open_mode": "browser",
+  "lang": "auto"
 }

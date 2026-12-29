@@ -1192,3 +1192,50 @@ fn version_info_for_core_populates_tui_compat() {
     assert_eq!(compat.checks[0].range, ">=0.2.0");
 }
 
+#[test]
+fn core_messages_and_config_lang_respect_scoped_locale() {
+    use dsh_core::{load_config, Locale, ScopedLocale};
+
+    // Config `lang` deserializes cleanly while remaining optional.
+    let dir = std::env::temp_dir().join(format!("dsh-lang-cfg-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let cfg_path = dir.join("backend.json");
+    fs::write(
+        &cfg_path,
+        r#"{"home":"/home/demo","port":3080,"lang":"zh-TW"}"#,
+    )
+    .unwrap();
+    let cfg = load_config(&cfg_path).unwrap();
+    assert_eq!(cfg.lang.as_deref(), Some("zh-TW"));
+    let _ = fs::remove_dir_all(&dir);
+
+    let has_cjk = |s: &str| s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+
+    {
+        let _g = ScopedLocale::set(Locale::En);
+        let err = dsh_core::validation::exact_version("latest").unwrap_err();
+        assert!(!has_cjk(&err), "English validation error leaked CJK: {err}");
+        let f = Fixture::new();
+        let report = f.manager.tui_doctor();
+        for check in &report.checks {
+            assert!(
+                !has_cjk(&check.detail),
+                "English doctor check '{}' leaked CJK: {}",
+                check.name,
+                check.detail
+            );
+        }
+    }
+
+    {
+        let _g = ScopedLocale::set(Locale::ZhTw);
+        let err = dsh_core::validation::package_name("BAD NAME").unwrap_err();
+        assert!(err.contains("套件名稱"), "got: {err}");
+        let f = Fixture::new();
+        let report = f.manager.tui_doctor();
+        let dsh_check = report.checks.iter().find(|c| c.name == "dsh").unwrap();
+        assert!(dsh_check.detail.contains("核心"), "got: {}", dsh_check.detail);
+    }
+}
+
+

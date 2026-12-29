@@ -1,4 +1,6 @@
+use crate::i18n::t;
 use crate::process::{resolve_path, CommandRunner, RealCommandRunner};
+use crate::tf;
 use crate::validation::{systemd_unit_name, validate_backend_url};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -84,7 +86,13 @@ pub fn port_occupied_for_resolve(port: u16) -> bool {
 fn connect_loopback(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, String> {
     let mut addrs: Vec<SocketAddr> = (host, port)
         .to_socket_addrs()
-        .map_err(|e| format!("无法解析后端地址：{e}"))?
+        .map_err(|e| {
+            tf!(
+                "无法解析后端地址：{e}",
+                "無法解析後端位址：{e}",
+                "Failed to resolve backend address: {e}"
+            )
+        })?
         .collect();
     // Prefer IPv4 loopback first when resolving localhost so IPv4-only listeners connect immediately.
     addrs.sort_by_key(|a| if a.is_ipv4() { 0 } else { 1 });
@@ -100,8 +108,12 @@ fn connect_loopback(host: &str, port: u16, timeout: Duration) -> Result<TcpStrea
         }
     }
     Err(match last_err {
-        Some(e) => format!("连接后端失败：{e}"),
-        None => "无法连接后端。".into(),
+        Some(e) => tf!(
+            "连接后端失败：{e}",
+            "連線後端失敗：{e}",
+            "Failed to connect to backend: {e}"
+        ),
+        None => t("无法连接后端。", "無法連線後端。", "Unable to connect to backend.").into(),
     })
 }
 
@@ -109,9 +121,13 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, limit: usize) -> Result<Vec<u8>
     let mut out = Vec::new();
     loop {
         let mut size_line = String::new();
-        let n = reader
-            .read_line(&mut size_line)
-            .map_err(|e| format!("读取分块响应失败：{e}"))?;
+        let n = reader.read_line(&mut size_line).map_err(|e| {
+            tf!(
+                "读取分块响应失败：{e}",
+                "讀取分塊回應失敗：{e}",
+                "Failed to read chunked response: {e}"
+            )
+        })?;
         if n == 0 {
             break;
         }
@@ -121,17 +137,27 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, limit: usize) -> Result<Vec<u8>
             .next()
             .unwrap_or("")
             .trim();
-        let chunk_len =
-            usize::from_str_radix(hex_part, 16).map_err(|_| "后端返回了无效的分块大小。".to_string())?;
+        let chunk_len = usize::from_str_radix(hex_part, 16).map_err(|_| {
+            t(
+                "后端返回了无效的分块大小。",
+                "後端傳回了無效的分塊大小。",
+                "Backend returned an invalid chunk size.",
+            )
+            .to_string()
+        })?;
         if chunk_len == 0 {
             break;
         }
         let allowed = chunk_len.min(limit.saturating_sub(out.len()));
         if allowed > 0 {
             let mut chunk = vec![0u8; allowed];
-            reader
-                .read_exact(&mut chunk)
-                .map_err(|e| format!("读取分块内容失败：{e}"))?;
+            reader.read_exact(&mut chunk).map_err(|e| {
+                tf!(
+                    "读取分块内容失败：{e}",
+                    "讀取分塊內容失敗：{e}",
+                    "Failed to read chunk body: {e}"
+                )
+            })?;
             out.extend_from_slice(&chunk);
         }
         let skip = chunk_len - allowed;
@@ -149,14 +175,20 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, limit: usize) -> Result<Vec<u8>
 }
 
 pub fn authenticate(url_str: &str) -> Result<(), String> {
-    let initial = Url::parse(url_str).map_err(|e| format!("无效的认证 URL：{e}"))?;
-    let expected_port = initial
-        .port_or_known_default()
-        .ok_or_else(|| "缺少认证端口。".to_string())?;
+    let initial = Url::parse(url_str).map_err(|e| {
+        tf!(
+            "无效的认证 URL：{e}",
+            "無效的驗證 URL：{e}",
+            "Invalid auth URL: {e}"
+        )
+    })?;
+    let expected_port = initial.port_or_known_default().ok_or_else(|| {
+        t("缺少认证端口。", "缺少驗證連接埠。", "Missing auth port.").to_string()
+    })?;
     let mut current = validate_backend_url(url_str, expected_port)?;
     let expected_host = current
         .host_str()
-        .ok_or_else(|| "缺少主机名。".to_string())?
+        .ok_or_else(|| t("缺少主机名。", "缺少主機名稱。", "Missing hostname.").to_string())?
         .to_string();
 
     let mut cookies: HashMap<String, String> = HashMap::new();
@@ -165,12 +197,17 @@ pub fn authenticate(url_str: &str) -> Result<(), String> {
     for _ in 0..=MAX_REDIRECTS {
         let host = current
             .host_str()
-            .ok_or_else(|| "缺少主机名。".to_string())?;
+            .ok_or_else(|| t("缺少主机名。", "缺少主機名稱。", "Missing hostname.").to_string())?;
         let port = current
             .port_or_known_default()
-            .ok_or_else(|| "缺少端口。".to_string())?;
+            .ok_or_else(|| t("缺少端口。", "缺少連接埠。", "Missing port.").to_string())?;
         if host != expected_host || port != expected_port || current.scheme() != "http" {
-            return Err("后端重定向到了非预期的地址。".into());
+            return Err(t(
+                "后端重定向到了非预期的地址。",
+                "後端重新導向至非預期的位址。",
+                "Backend redirected to an unexpected address.",
+            )
+            .into());
         }
 
         let mut stream = connect_loopback(host, port, timeout)?;
@@ -190,29 +227,48 @@ pub fn authenticate(url_str: &str) -> Result<(), String> {
             request.push_str(&format!("Cookie: {cookie_header}\r\n"));
         }
         request.push_str("\r\n");
-        stream
-            .write_all(request.as_bytes())
-            .map_err(|e| format!("发送认证请求失败：{e}"))?;
+        stream.write_all(request.as_bytes()).map_err(|e| {
+            tf!(
+                "发送认证请求失败：{e}",
+                "傳送驗證請求失敗：{e}",
+                "Failed to send auth request: {e}"
+            )
+        })?;
 
         let mut reader = BufReader::new(stream);
         let mut status_line = String::new();
-        reader
-            .read_line(&mut status_line)
-            .map_err(|e| format!("读取后端响应头失败：{e}"))?;
+        reader.read_line(&mut status_line).map_err(|e| {
+            tf!(
+                "读取后端响应头失败：{e}",
+                "讀取後端回應標頭失敗：{e}",
+                "Failed to read backend response header: {e}"
+            )
+        })?;
         let status_code: u16 = status_line
             .split_whitespace()
             .nth(1)
             .and_then(|s| s.parse().ok())
-            .ok_or_else(|| "后端未返回有效 HTTP 状态码。".to_string())?;
+            .ok_or_else(|| {
+                t(
+                    "后端未返回有效 HTTP 状态码。",
+                    "後端未傳回有效的 HTTP 狀態碼。",
+                    "Backend did not return a valid HTTP status code.",
+                )
+                .to_string()
+            })?;
 
         let mut content_length: Option<usize> = None;
         let mut chunked = false;
         let mut location: Option<String> = None;
         loop {
             let mut line = String::new();
-            let n = reader
-                .read_line(&mut line)
-                .map_err(|e| format!("读取响应头失败：{e}"))?;
+            let n = reader.read_line(&mut line).map_err(|e| {
+                tf!(
+                    "读取响应头失败：{e}",
+                    "讀取回應標頭失敗：{e}",
+                    "Failed to read response header: {e}"
+                )
+            })?;
             if n == 0 || line == "\r\n" || line == "\n" {
                 break;
             }
@@ -244,15 +300,30 @@ pub fn authenticate(url_str: &str) -> Result<(), String> {
         }
 
         if matches!(status_code, 301 | 302 | 303 | 307 | 308) {
-            let loc = location.ok_or_else(|| "后端返回重定向但缺少 Location 头。".to_string())?;
-            current = current
-                .join(&loc)
-                .map_err(|e| format!("后端返回了无效的重定向地址：{e}"))?;
+            let loc = location.ok_or_else(|| {
+                t(
+                    "后端返回重定向但缺少 Location 头。",
+                    "後端傳回重新導向但缺少 Location 標頭。",
+                    "Backend returned a redirect without a Location header.",
+                )
+                .to_string()
+            })?;
+            current = current.join(&loc).map_err(|e| {
+                tf!(
+                    "后端返回了无效的重定向地址：{e}",
+                    "後端傳回了無效的重新導向位址：{e}",
+                    "Backend returned an invalid redirect URL: {e}"
+                )
+            })?;
             continue;
         }
 
         if status_code != 200 {
-            return Err(format!("后端认证失败，HTTP 状态码 {status_code}。"));
+            return Err(tf!(
+                "后端认证失败，HTTP 状态码 {status_code}。",
+                "後端驗證失敗，HTTP 狀態碼 {status_code}。",
+                "Backend authentication failed with HTTP status {status_code}."
+            ));
         }
 
         let body = if chunked {
@@ -263,25 +334,47 @@ pub fn authenticate(url_str: &str) -> Result<(), String> {
             (&mut reader)
                 .take(to_read as u64)
                 .read_to_end(&mut buf)
-                .map_err(|e| format!("读取后端响应体失败：{e}"))?;
+                .map_err(|e| {
+                    tf!(
+                        "读取后端响应体失败：{e}",
+                        "讀取後端回應本文失敗：{e}",
+                        "Failed to read backend response body: {e}"
+                    )
+                })?;
             buf
         } else {
             let mut buf = Vec::new();
             (&mut reader)
                 .take(MAX_AUTH_BODY_BYTES as u64)
                 .read_to_end(&mut buf)
-                .map_err(|e| format!("读取后端响应体失败：{e}"))?;
+                .map_err(|e| {
+                    tf!(
+                        "读取后端响应体失败：{e}",
+                        "讀取後端回應本文失敗：{e}",
+                        "Failed to read backend response body: {e}"
+                    )
+                })?;
             buf
         };
 
         let html = String::from_utf8_lossy(&body);
         if !html.contains("__DSH_BOOT__") {
-            return Err("后端未返回有效的启动清单（__DSH_BOOT__）。".into());
+            return Err(t(
+                "后端未返回有效的启动清单（__DSH_BOOT__）。",
+                "後端未傳回有效的啟動清單（__DSH_BOOT__）。",
+                "Backend did not return a valid boot manifest (__DSH_BOOT__).",
+            )
+            .into());
         }
         return Ok(());
     }
 
-    Err("后端认证重定向次数过多。".into())
+    Err(t(
+        "后端认证重定向次数过多。",
+        "後端驗證重新導向次數過多。",
+        "Too many backend authentication redirects.",
+    )
+    .into())
 }
 
 pub trait BackendEnv {
@@ -410,10 +503,12 @@ pub fn resolve_with_env(
     }
 
     if env.port_occupied(port) {
-        return Err(
-            "The port is occupied but no valid login URL was found. Configure log_glob or journal_unit for the current backend; do not start a second service."
-                .into(),
-        );
+        return Err(t(
+            "端口已被占用，但未找到有效的登录地址。请为当前后端配置 log_glob 或 journal_unit，不要重复启动第二个服务。",
+            "連接埠已被佔用，但未找到有效的登入位址。請為目前後端設定 log_glob 或 journal_unit，勿重複啟動第二個服務。",
+            "The port is occupied but no valid login URL was found. Configure log_glob or journal_unit for the current backend; do not start a second service.",
+        )
+        .into());
     }
 
     let (cmd, args): (&str, Vec<String>) = if let Some(unit) = journal_unit {
@@ -435,10 +530,12 @@ pub fn resolve_with_env(
             None => home.join("dsh-web.sh"),
         };
         if !launcher_path.is_file() {
-            return Err(
-                "Backend is not running. Start dsh web, or configure journal_unit / launcher."
-                    .into(),
-            );
+            return Err(t(
+                "后端未运行。请先启动 dsh web，或配置 journal_unit / launcher。",
+                "後端未執行。請先啟動 dsh web，或設定 journal_unit / launcher。",
+                "Backend is not running. Start dsh web, or configure journal_unit / launcher.",
+            )
+            .into());
         }
         (
             "bash",
@@ -452,8 +549,14 @@ pub fn resolve_with_env(
     start_env.insert("DSH_PORT".into(), port.to_string());
     start_env.insert("DSH_HOST".into(), "127.0.0.1".into());
 
-    env.start_service(cmd, &args, &start_env)
-        .map_err(|_| "The backend launcher failed; inspect its local logs".to_string())?;
+    env.start_service(cmd, &args, &start_env).map_err(|_| {
+        t(
+            "后端启动器执行失败，请检查本地日志。",
+            "後端啟動器執行失敗，請檢查本機日誌。",
+            "The backend launcher failed; inspect its local logs.",
+        )
+        .to_string()
+    })?;
 
     for _ in 0..20 {
         if let Some(url) = connect()? {
@@ -462,7 +565,12 @@ pub fn resolve_with_env(
         env.sleep_one_sec();
     }
 
-    Err("Backend did not become ready with a valid boot manifest".into())
+    Err(t(
+        "后端未就绪或未返回有效的启动清单。",
+        "後端未就緒或未傳回有效的啟動清單。",
+        "Backend did not become ready with a valid boot manifest.",
+    )
+    .into())
 }
 
 pub fn resolve_normal(
@@ -672,7 +780,7 @@ mod tests {
             &mock,
         )
         .unwrap_err();
-        assert!(err.contains("occupied"));
+        assert!(err.contains("占用") || err.contains("occupied"), "got: {err}");
         assert!(mock.starts.borrow().is_empty());
     }
 
@@ -704,7 +812,7 @@ mod tests {
             &mock,
         )
         .unwrap_err();
-        assert!(err.contains("occupied"));
+        assert!(err.contains("占用") || err.contains("occupied"), "got: {err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

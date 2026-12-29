@@ -1,11 +1,14 @@
 //! dshm 五页签渲染：ratatui + SGR 命中区域（左键点击 / 悬停滚轮，Herdr 兼容）。
 
 use crate::app::{
-    alignment_label, shared_status_label, status_label, App, ClickAction, CompatView, DoctorView,
-    EditField, HitMap, InputMode, KernelFocus, NoticeKind, PluginFocus, QueryKind, ScrollTarget,
-    Tab, TuiFocus,
+    alignment_label_for, shared_status_label_for, status_label_for, App, ClickAction, CompatView,
+    DoctorView, EditField, HitMap, InputMode, KernelFocus, NoticeKind, PluginFocus, QueryKind,
+    ScrollTarget, Tab, TuiFocus,
 };
-use dsh_core::{RangeKind, RangeRow, RangeStatus, SharedConfigStatus, TuiAlignment, TUI_PACKAGE};
+use dsh_core::i18n::{tr, Locale};
+use dsh_core::{
+    trf, RangeKind, RangeRow, RangeStatus, SharedConfigStatus, TuiAlignment, TUI_PACKAGE,
+};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -57,18 +60,27 @@ fn build_span_row<'a>(
     Line::from(spans)
 }
 
-fn format_range_line(row: &RangeRow, indent: &str) -> Line<'static> {
-    let opt = if row.optional { "（可选）" } else { "" };
+fn format_range_line(row: &RangeRow, indent: &str, locale: Locale) -> Line<'static> {
+    let opt = if row.optional {
+        tr(locale, "（可选）", "（可選）", " (optional)")
+    } else {
+        ""
+    };
     let ver = row.version.as_deref().unwrap_or("—");
     let mut spans = vec![
         Span::raw(format!("{indent}{}{opt}: ", row.name)),
         Span::styled(row.range.clone(), Style::default().fg(Color::White)),
         Span::styled(
-            format!("  (比较: {ver})  "),
+            trf!(
+                locale,
+                "  (比较: {ver})  ",
+                "  (比較: {ver})  ",
+                "  (vs: {ver})  "
+            ),
             Style::default().fg(Color::DarkGray),
         ),
         Span::styled(
-            format!("[{}]", status_label(row.status)),
+            format!("[{}]", status_label_for(locale, row.status)),
             status_style(row.status),
         ),
     ];
@@ -83,30 +95,49 @@ fn format_range_line(row: &RangeRow, indent: &str) -> Line<'static> {
 
 /// 页签 2 置顶高亮：dsh-tui 与候选内核的兼容声明（info.tui_compat）。
 fn tui_compat_banner(app: &App) -> Option<Line<'static>> {
+    let loc = app.locale;
     let CompatView::Loaded(info) = &app.core_query.compat else {
         return None;
     };
     let target = info.target_core.as_deref().unwrap_or("—");
     match &info.tui_compat {
         Some(tc) => {
-            let ver = tc.version.as_deref().unwrap_or("未知版本");
+            let ver = tc
+                .version
+                .as_deref()
+                .unwrap_or_else(|| tr(loc, "未知版本", "未知版本", "unknown"));
             Some(Line::from(vec![
                 Span::styled(
-                    "★ dsh-tui 兼容声明：",
+                    tr(
+                        loc,
+                        "★ dsh-tui 兼容声明：",
+                        "★ dsh-tui 相容聲明：",
+                        "★ dsh-tui compat: ",
+                    ),
                     Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    format!("{ver} × 候选内核 {target}  "),
+                    trf!(
+                        loc,
+                        "{ver} × 候选内核 {target}  ",
+                        "{ver} × 候選核心 {target}  ",
+                        "{ver} × kernel {target}  "
+                    ),
                     Style::default().add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    format!("[{}]", status_label(tc.status)),
+                    format!("[{}]", status_label_for(loc, tc.status)),
                     status_style(tc.status),
                 ),
             ]))
         }
         None => Some(Line::styled(
-            format!("★ dsh-tui 兼容声明：本机没有可核验的 dsh-tui（候选内核 {target}）。"),
+            trf!(
+                loc,
+                "★ dsh-tui 兼容声明：本机没有可核验的 dsh-tui（候选内核 {target}）。",
+                "★ dsh-tui 相容聲明：本機沒有可驗證的 dsh-tui（候選核心 {target}）。",
+                "★ dsh-tui compat: no local dsh-tui to check (candidate kernel {target})."
+            ),
             Style::default().fg(Color::DarkGray),
         )),
     }
@@ -116,6 +147,7 @@ fn build_compat_lines(
     app: &App,
     kind: QueryKind,
 ) -> (Vec<Line<'static>>, Vec<(usize, ClickAction)>) {
+    let loc = app.locale;
     let q = app.query(kind);
     let mut lines = Vec::new();
     let mut interactive_rows = Vec::new();
@@ -144,22 +176,39 @@ fn build_compat_lines(
             ));
             if let Some(ref dep) = info.deprecated {
                 lines.push(Line::styled(
-                    format!("发布者已标记弃用：{dep}"),
+                    trf!(
+                        loc,
+                        "发布者已标记弃用：{dep}",
+                        "發佈者已標記棄用：{dep}",
+                        "Deprecated by publisher: {dep}"
+                    ),
                     Style::default().fg(Color::Red),
                 ));
             }
             if kind != QueryKind::Core {
-                let current_label = info.current_core.as_deref().unwrap_or("未安装 / 不可用");
+                let current_label = info.current_core.as_deref().unwrap_or_else(|| {
+                    tr(loc, "未安装 / 不可用", "未安裝 / 不可用", "Not installed / unavailable")
+                });
                 lines.push(Line::from(vec![
-                    Span::raw(format!("当前内核：{current_label}  ")),
+                    Span::raw(trf!(
+                        loc,
+                        "当前内核：{current_label}  ",
+                        "目前核心：{current_label}  ",
+                        "Active kernel: {current_label}  "
+                    )),
                     Span::styled(
-                        format!("[{}]", status_label(info.core_status)),
+                        format!("[{}]", status_label_for(loc, info.core_status)),
                         status_style(info.core_status),
                     ),
                 ]));
                 if !info.is_bundle {
                     lines.push(Line::styled(
-                        "此版本没有声明 dsh.bundle，不能作为 Harness 插件安装。",
+                        tr(
+                            loc,
+                            "此版本没有声明 dsh.bundle，不能作为 Harness 插件安装。",
+                            "此版本未聲明 dsh.bundle，無法作為 Harness 外掛安裝。",
+                            "This version does not declare dsh.bundle and cannot be installed as a Harness plugin.",
+                        ),
                         Style::default().fg(Color::Red),
                     ));
                 }
@@ -170,27 +219,45 @@ fn build_compat_lines(
                     .collect();
                 if dsh_rows.is_empty() {
                     lines.push(Line::styled(
-                        "发布者未声明 DSH peerDependencies，无法据此判断兼容性。",
+                        tr(
+                            loc,
+                            "发布者未声明 DSH peerDependencies，无法据此判断兼容性。",
+                            "發佈者未聲明 DSH peerDependencies，無法據此判斷相容性。",
+                            "No DSH peerDependencies declared; compatibility cannot be checked.",
+                        ),
                         Style::default().fg(Color::DarkGray),
                     ));
                 } else {
                     for r in &dsh_rows {
-                        let opt = if r.optional { "（可选）" } else { "" };
+                        let opt = if r.optional {
+                            tr(loc, "（可选）", "（可選）", " (optional)")
+                        } else {
+                            ""
+                        };
                         let ver = r.version.as_deref().unwrap_or("—");
                         lines.push(Line::from(vec![
-                            Span::raw(format!(
+                            Span::raw(trf!(
+                                loc,
                                 "  {}{opt}: {}  (比较: {ver})  ",
-                                r.name, r.range
+                                "  {}{opt}: {}  (比較: {ver})  ",
+                                "  {}{opt}: {}  (vs: {ver})  ",
+                                r.name,
+                                r.range
                             )),
                             Span::styled(
-                                format!("[{}]", status_label(r.status)),
+                                format!("[{}]", status_label_for(loc, r.status)),
                                 status_style(r.status),
                             ),
                         ]));
                     }
                     if info.current_core.is_none() {
                         lines.push(Line::styled(
-                            "仍可查看作者声明；安装内核后可重新核验。",
+                            tr(
+                                loc,
+                                "仍可查看作者声明；安装内核后可重新核验。",
+                                "仍可檢視作者聲明；安裝核心後可重新驗證。",
+                                "Author declarations are still visible; re-check after installing a kernel.",
+                            ),
                             Style::default().fg(Color::DarkGray),
                         ));
                     }
@@ -198,12 +265,22 @@ fn build_compat_lines(
             } else {
                 let target = info.target_core.as_deref().unwrap_or("—");
                 lines.push(Line::styled(
-                    format!("已装插件与候选内核 {target} 的声明检查"),
+                    trf!(
+                        loc,
+                        "已装插件与候选内核 {target} 的声明检查",
+                        "已裝外掛與候選核心 {target} 的聲明檢查",
+                        "Installed plugins vs. candidate kernel {target}"
+                    ),
                     Style::default().fg(Color::Gray),
                 ));
                 if info.installed_plugins.is_empty() {
                     lines.push(Line::styled(
-                        "未检测到第三方插件。",
+                        tr(
+                            loc,
+                            "未检测到第三方插件。",
+                            "未偵測到第三方外掛。",
+                            "No third-party plugins detected.",
+                        ),
                         Style::default().fg(Color::DarkGray),
                     ));
                 }
@@ -214,8 +291,15 @@ fn build_compat_lines(
                     let focused =
                         app.kernel_focus == KernelFocus::Compat && q.compat_cursor == idx;
                     let prefix = if focused { "> " } else { "  " };
-                    let ver = p.version.as_deref().unwrap_or("未安装");
-                    let en = if p.enabled { "已启用" } else { "已停用" };
+                    let ver = p
+                        .version
+                        .as_deref()
+                        .unwrap_or_else(|| tr(loc, "未安装", "未安裝", "not installed"));
+                    let en = if p.enabled {
+                        tr(loc, "已启用", "已啟用", "enabled")
+                    } else {
+                        tr(loc, "已停用", "已停用", "disabled")
+                    };
                     interactive_rows.push((lines.len(), ClickAction::ToggleCoreCompatPlugin(idx)));
                     lines.push(Line::from(vec![
                         Span::styled(
@@ -229,48 +313,80 @@ fn build_compat_lines(
                             },
                         ),
                         Span::styled(
-                            format!("[{}]", status_label(p.core_status)),
+                            format!("[{}]", status_label_for(loc, p.core_status)),
                             status_style(p.core_status),
                         ),
                     ]));
                     if expanded {
                         if p.checks.is_empty() {
                             lines.push(Line::styled(
-                                "    没有可读取的内核兼容声明，不能据此确认兼容。",
+                                tr(
+                                    loc,
+                                    "    没有可读取的内核兼容声明，不能据此确认兼容。",
+                                    "    沒有可讀取的核心相容聲明，無法據此確認相容。",
+                                    "    No readable kernel peer declarations; compatibility unverified.",
+                                ),
                                 Style::default().fg(Color::DarkGray),
                             ));
                         } else {
                             for r in &p.checks {
-                                lines.push(format_range_line(r, "    "));
+                                lines.push(format_range_line(r, "    ", loc));
                             }
                         }
                     }
                 }
                 for pe in &info.profile_errors {
                     lines.push(Line::styled(
-                        format!("{} 无法检查：{}", pe.profile, pe.error),
+                        trf!(
+                            loc,
+                            "{} 无法检查：{}",
+                            "{} 無法檢查：{}",
+                            "{} could not be checked: {}",
+                            pe.profile,
+                            pe.error
+                        ),
                         Style::default().fg(Color::Red),
                     ));
                 }
             }
 
             lines.push(Line::styled(
-                "运行环境声明（engines）",
+                tr(
+                    loc,
+                    "运行环境声明（engines）",
+                    "執行環境聲明（engines）",
+                    "Runtime requirements (engines)",
+                ),
                 Style::default().add_modifier(Modifier::BOLD),
             ));
             if info.engines.is_empty() {
-                let node_v = info.node_version.as_deref().unwrap_or("未检测到");
+                let node_v = info
+                    .node_version
+                    .as_deref()
+                    .unwrap_or_else(|| tr(loc, "未检测到", "未偵測到", "not detected"));
                 lines.push(Line::styled(
-                    format!("此版本未声明 engines。当前 Node.js：{node_v}"),
+                    trf!(
+                        loc,
+                        "此版本未声明 engines。当前 Node.js：{node_v}",
+                        "此版本未聲明 engines。目前 Node.js：{node_v}",
+                        "No engines declared. Current Node.js: {node_v}"
+                    ),
                     Style::default().fg(Color::DarkGray),
                 ));
             } else {
                 for r in &info.engines {
                     let ver = r.version.as_deref().unwrap_or("—");
                     lines.push(Line::from(vec![
-                        Span::raw(format!("  {}: {}  (比较: {ver})  ", r.name, r.range)),
+                        Span::raw(trf!(
+                            loc,
+                            "  {}: {}  (比较: {ver})  ",
+                            "  {}: {}  (比較: {ver})  ",
+                            "  {}: {}  (vs: {ver})  ",
+                            r.name,
+                            r.range
+                        )),
                         Span::styled(
-                            format!("[{}]", status_label(r.status)),
+                            format!("[{}]", status_label_for(loc, r.status)),
                             status_style(r.status),
                         ),
                     ]));
@@ -286,19 +402,34 @@ fn build_compat_lines(
                 let marker = if q.show_other_peers { "▼" } else { "▶" };
                 interactive_rows.push((lines.len(), ClickAction::ToggleOtherPeers(kind)));
                 lines.push(Line::styled(
-                    format!("{marker} 其他依赖声明（{} 项，未核验本机安装）", other.len()),
+                    trf!(
+                        loc,
+                        "{marker} 其他依赖声明（{} 项，未核验本机安装）",
+                        "{marker} 其他相依聲明（{} 項，未驗證本機安裝）",
+                        "{marker} Other peer declarations ({} item(s), not verified locally)",
+                        other.len()
+                    ),
                     Style::default().fg(Color::Gray),
                 ));
                 if q.show_other_peers {
                     for r in other {
-                        let opt = if r.optional { "（可选）" } else { "" };
+                        let opt = if r.optional {
+                            tr(loc, "（可选）", "（可選）", " (optional)")
+                        } else {
+                            ""
+                        };
                         lines.push(Line::raw(format!("    {}{opt}: {}", r.name, r.range)));
                     }
                 }
             }
 
             lines.push(Line::styled(
-                "来源：所选精确版本的 npm 包元数据。内核范围包含预发布版本；声明匹配不代表实际启动已通过。",
+                tr(
+                    loc,
+                    "来源：所选精确版本的 npm 包元数据。内核范围包含预发布版本；声明匹配不代表实际启动已通过。",
+                    "來源：所選精確版本的 npm 套件中繼資料。核心範圍包含預發行版本；聲明相容不代表實際啟動已通過。",
+                    "Source: npm metadata for the exact version. Kernel ranges include prereleases; a match does not guarantee runtime boot.",
+                ),
                 Style::default().fg(Color::DarkGray),
             ));
         }
@@ -309,6 +440,7 @@ fn build_compat_lines(
 pub fn draw(frame: &mut Frame, app: &mut App) -> HitMap {
     let mut hit_map = HitMap::default();
     let area = frame.area();
+    let loc = app.locale;
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -342,22 +474,35 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> HitMap {
             draw_modal(
                 frame,
                 area,
-                " 卸载 dsh-tui 确认 ",
+                loc,
+                tr(
+                    loc,
+                    " 卸载 dsh-tui 确认 ",
+                    " 解除安裝 dsh-tui 確認 ",
+                    " Confirm dsh-tui Uninstall ",
+                ),
                 vec![
                     Line::styled(
-                        format!("卸载托管的 dsh-tui {version}？"),
+                        trf!(
+                            loc,
+                            "卸载托管的 dsh-tui {version}？",
+                            "解除安裝託管的 dsh-tui {version}？",
+                            "Uninstall managed dsh-tui {version}?"
+                        ),
                         Style::default().fg(Color::Yellow),
                     ),
+                    Line::styled(uninstall_path, Style::default().fg(Color::White)),
                     Line::styled(
-                        uninstall_path,
-                        Style::default().fg(Color::White),
-                    ),
-                    Line::styled(
-                        "只删除该托管安装目录；会话、配置与插件数据保留。当前使用中的版本不可卸载。",
+                        tr(
+                            loc,
+                            "只删除该托管安装目录；会话、配置与插件数据保留。当前使用中的版本不可卸载。",
+                            "僅刪除該託管安裝目錄；工作階段、設定與外掛資料會保留。目前使用中的版本不可解除安裝。",
+                            "Deletes only this installation directory; sessions, config, and plugins are preserved. Active version cannot be uninstalled.",
+                        ),
                         Style::default().fg(Color::DarkGray),
                     ),
                 ],
-                "[y] 确认卸载",
+                tr(loc, "[y] 确认卸载", "[y] 確認解除安裝", "[y] Confirm Uninstall"),
                 ClickAction::ConfirmUninstallTui,
                 &mut hit_map,
             );
@@ -367,15 +512,21 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> HitMap {
             draw_modal(
                 frame,
                 area,
-                &format!(" {} ", action.title()),
+                loc,
+                &format!(" {} ", action.title_for(loc)),
                 vec![
-                    Line::styled(action.detail(), Style::default().fg(Color::Yellow)),
+                    Line::styled(action.detail_for(loc), Style::default().fg(Color::Yellow)),
                     Line::styled(
-                        "已自动备份，且 dshm 内置安全模式使用隔离 DSH_HOME 不受影响。",
+                        tr(
+                            loc,
+                            "已自动备份，且 dshm 内置安全模式使用隔离 DSH_HOME 不受影响。",
+                            "已自動備份，且 dshm 內建安全模式使用隔離 DSH_HOME 不受影響。",
+                            "Automatic backups are created; dshm safe mode uses an isolated DSH_HOME and is unaffected.",
+                        ),
                         Style::default().fg(Color::DarkGray),
                     ),
                 ],
-                "[y] 确认执行",
+                tr(loc, "[y] 确认执行", "[y] 確認執行", "[y] Confirm"),
                 ClickAction::ConfirmShared,
                 &mut hit_map,
             );
@@ -386,6 +537,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) -> HitMap {
 }
 
 fn draw_header(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
+    let loc = app.locale;
     let block = Block::default()
         .borders(Borders::ALL)
         .title(" DeepSeek Harness · dshm [RUST TUI + WEB/TUI] ");
@@ -410,20 +562,36 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         } else {
             Style::default().fg(Color::Gray)
         };
-        let title = if compact { tab.short_title() } else { tab.title() };
+        let title = if compact {
+            tab.short_title_for(loc)
+        } else {
+            tab.title_for(loc)
+        };
         segments.push((format!(" {title} "), style, Some(ClickAction::SwitchTab(*tab))));
     }
 
     let used_width: usize = segments.iter().map(|(s, _, _)| s.width()).sum();
-    let right_refresh = "[R 刷新]";
-    let right_quit = "[q 退出]";
-    let right_len = right_refresh.width() + 2 + right_quit.width();
+    let right_lang = format!("[L {}]", loc.badge());
+    let right_refresh = if compact {
+        tr(loc, "[R 刷新]", "[R 重整]", "[R Refresh]")
+    } else {
+        tr(loc, "[R 刷新]", "[R 重新整理]", "[R Refresh]")
+    };
+    let right_quit = tr(loc, "[q 退出]", "[q 結束]", "[q Quit]");
+    let gap = if compact { " " } else { "  " };
+    let right_len = right_lang.width() + gap.width() + right_refresh.width() + gap.width() + right_quit.width();
     if (inner.width as usize) > used_width + right_len + 1 {
         let pad = (inner.width as usize) - used_width - right_len;
         segments.push((" ".repeat(pad), Style::default(), None));
     } else {
-        segments.push(("  ".into(), Style::default(), None));
+        segments.push((" ".into(), Style::default(), None));
     }
+    segments.push((
+        right_lang,
+        Style::default().fg(Color::Magenta),
+        Some(ClickAction::CycleLocale),
+    ));
+    segments.push((gap.into(), Style::default(), None));
     segments.push((
         right_refresh.into(),
         if app.busy {
@@ -433,7 +601,7 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         },
         Some(ClickAction::Refresh),
     ));
-    segments.push(("  ".into(), Style::default(), None));
+    segments.push((gap.into(), Style::default(), None));
     segments.push((
         right_quit.into(),
         Style::default().fg(Color::Gray),
@@ -445,14 +613,21 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
 }
 
 fn draw_notice(frame: &mut Frame, app: &App, area: Rect) {
+    let loc = app.locale;
     let (prefix, style) = match app.notice_kind {
-        NoticeKind::Info => ("信息", Style::default().fg(Color::Gray)),
-        NoticeKind::Busy => ("执行中", Style::default().fg(Color::Cyan)),
-        NoticeKind::Success => ("完成", Style::default().fg(Color::Green)),
-        NoticeKind::Error => ("错误", Style::default().fg(Color::Red)),
+        NoticeKind::Info => (tr(loc, "信息", "資訊", "Info"), Style::default().fg(Color::Gray)),
+        NoticeKind::Busy => (tr(loc, "执行中", "執行中", "Busy"), Style::default().fg(Color::Cyan)),
+        NoticeKind::Success => (tr(loc, "完成", "完成", "Done"), Style::default().fg(Color::Green)),
+        NoticeKind::Error => (tr(loc, "错误", "錯誤", "Error"), Style::default().fg(Color::Red)),
     };
     let text = if app.busy {
-        format!("[处理中] {}", app.notice)
+        trf!(
+            loc,
+            "[处理中] {}",
+            "[處理中] {}",
+            "[Working] {}",
+            app.notice
+        )
     } else {
         app.notice.clone()
     };
@@ -462,13 +637,19 @@ fn draw_notice(frame: &mut Frame, app: &App, area: Rect) {
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .title(format!(" 状态通知 · {prefix} "))
+                .title(trf!(
+                    loc,
+                    " 状态通知 · {prefix} ",
+                    " 狀態通知 · {prefix} ",
+                    " Status · {prefix} "
+                ))
                 .border_style(style),
         );
     frame.render_widget(p, area);
 }
 
 fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
+    let loc = app.locale;
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -480,26 +661,28 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
 
     let (core_ver, normal_running, safe_running, safe_port) = match &app.state {
         Some(s) => (
-            s.core
-                .as_ref()
-                .map(|c| c.version.as_str())
-                .unwrap_or("未安装 / 不可用"),
+            s.core.as_ref().map(|c| c.version.as_str()).unwrap_or_else(|| {
+                tr(loc, "未安装 / 不可用", "未安裝 / 不可用", "Not installed / unavailable")
+            }),
             s.normal_running,
             s.safe_running,
             s.safe_port,
         ),
-        None => ("读取中", false, false, 3081),
+        None => (tr(loc, "读取中", "讀取中", "Loading"), false, false, 3081),
     };
 
     let mut overview_lines = vec![Line::from(vec![
-        Span::styled("内核: ", Style::default().fg(Color::DarkGray)),
+        Span::styled(
+            tr(loc, "内核: ", "核心: ", "Kernel: "),
+            Style::default().fg(Color::DarkGray),
+        ),
         Span::styled(core_ver, Style::default().add_modifier(Modifier::BOLD)),
         Span::raw("  "),
         Span::styled(
             if normal_running {
-                "[Web 后端运行中]"
+                tr(loc, "[Web 后端运行中]", "[Web 後端執行中]", "[Web: Running]")
             } else {
-                "[Web 后端未运行]"
+                tr(loc, "[Web 后端未运行]", "[Web 後端未執行]", "[Web: Stopped]")
             },
             if normal_running {
                 Style::default().fg(Color::Green)
@@ -510,9 +693,14 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         Span::raw("  "),
         Span::styled(
             if safe_running {
-                format!("[安全模式运行中 :{safe_port}]")
+                trf!(
+                    loc,
+                    "[安全模式运行中 :{safe_port}]",
+                    "[安全模式執行中 :{safe_port}]",
+                    "[Safe: Running :{safe_port}]"
+                )
             } else {
-                "[安全模式未运行]".into()
+                tr(loc, "[安全模式未运行]", "[安全模式未執行]", "[Safe: Stopped]").into()
             },
             if safe_running {
                 Style::default().fg(Color::Green)
@@ -529,43 +717,52 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
                 .as_ref()
                 .map(|c| c.version.clone())
                 .or_else(|| t.profile_version.clone())
-                .unwrap_or_else(|| "未安装".into());
+                .unwrap_or_else(|| tr(loc, "未安装", "未安裝", "Not installed").into());
             let (align, a_style) = match t.alignment {
                 TuiAlignment::Aligned => (
-                    format!("[{}]", alignment_label(t.alignment)),
+                    format!("[{}]", alignment_label_for(loc, t.alignment)),
                     Style::default().fg(Color::Green),
                 ),
                 TuiAlignment::Misaligned => (
-                    format!("[{}]", alignment_label(t.alignment)),
+                    format!("[{}]", alignment_label_for(loc, t.alignment)),
                     Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
                 ),
                 other => (
-                    format!("[{}]", alignment_label(other)),
+                    format!("[{}]", alignment_label_for(loc, other)),
                     Style::default().fg(Color::DarkGray),
                 ),
             };
             let (compat, c_style) = match &t.compat {
                 Some(c) => (
-                    format!("[兼容:{}]", status_label(c.status)),
+                    trf!(
+                        loc,
+                        "[兼容:{}]",
+                        "[相容:{}]",
+                        "[Compat:{}]",
+                        status_label_for(loc, c.status)
+                    ),
                     status_style(c.status),
                 ),
-                None => ("[兼容:未核验]".into(), Style::default().fg(Color::DarkGray)),
+                None => (
+                    tr(loc, "[兼容:未核验]", "[相容:未驗證]", "[Compat:Unknown]").into(),
+                    Style::default().fg(Color::DarkGray),
+                ),
             };
             (ver, align, a_style, compat, c_style)
         }
         None => (
-            "读取中".into(),
-            "[对齐:读取中]".into(),
+            tr(loc, "读取中", "讀取中", "Loading").into(),
+            tr(loc, "[对齐:读取中]", "[對齊:讀取中]", "[Align:Loading]").into(),
             Style::default().fg(Color::DarkGray),
-            "[兼容:读取中]".into(),
+            tr(loc, "[兼容:读取中]", "[相容:讀取中]", "[Compat:Loading]").into(),
             Style::default().fg(Color::DarkGray),
         ),
     };
     let shared_label = app
         .shared
         .as_ref()
-        .map(|r| shared_status_label(r.status))
-        .unwrap_or("读取中");
+        .map(|r| shared_status_label_for(loc, r.status))
+        .unwrap_or_else(|| tr(loc, "读取中", "讀取中", "Loading"));
     let shared_style = match app.shared.as_ref().map(|r| r.status) {
         Some(SharedConfigStatus::Unified) => Style::default().fg(Color::Green),
         Some(SharedConfigStatus::UnifiedWithDrift) => {
@@ -581,11 +778,20 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         Span::raw(" "),
         Span::styled(compat_badge, compat_style),
         Span::raw("   "),
-        Span::styled("共享配置: ", Style::default().fg(Color::DarkGray)),
+        Span::styled(
+            tr(loc, "共享配置: ", "共用設定: ", "Shared: "),
+            Style::default().fg(Color::DarkGray),
+        ),
         Span::styled(shared_label, shared_style),
     ]));
-    let overview = Paragraph::new(overview_lines)
-        .block(Block::default().borders(Borders::ALL).title(" 启动与前端 · 概览 "));
+    let overview = Paragraph::new(overview_lines).block(Block::default().borders(Borders::ALL).title(
+        tr(
+            loc,
+            " 启动与前端 · 概览 ",
+            " 啟動與前端 · 概覽 ",
+            " Launch & Frontends · Overview ",
+        ),
+    ));
     frame.render_widget(overview, sections[0]);
 
     let cards = Layout::default()
@@ -594,7 +800,12 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         .split(sections[1]);
 
     // Web 前端卡片
-    let web_block = Block::default().borders(Borders::ALL).title(" Web 前端 ");
+    let web_block = Block::default().borders(Borders::ALL).title(tr(
+        loc,
+        " Web 前端 ",
+        " Web 前端 ",
+        " Web Frontend ",
+    ));
     let web_inner = web_block.inner(cards[0]);
     frame.render_widget(web_block, cards[0]);
     let web_rows = Layout::default()
@@ -607,8 +818,13 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         ])
         .split(web_inner);
     frame.render_widget(
-        Paragraph::new("普通模式加载日常插件、会话和配置；安全模式跳过第三方插件，使用隔离 DSH_HOME。")
-            .wrap(Wrap { trim: true }),
+        Paragraph::new(tr(
+            loc,
+            "普通模式加载日常插件、会话和配置；安全模式跳过第三方插件，使用隔离 DSH_HOME。",
+            "一般模式載入日常外掛、工作階段與設定；安全模式略過第三方外掛，使用隔離 DSH_HOME。",
+            "Normal mode loads daily plugins, sessions, and config; safe mode skips third-party plugins with an isolated DSH_HOME.",
+        ))
+        .wrap(Wrap { trim: true }),
         web_rows[0],
     );
     let open_norm_style = if app.can_open_normal() {
@@ -635,9 +851,17 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         hit_map,
         web_rows[1],
         vec![
-            ("[o] 普通 Web".into(), open_norm_style, Some(ClickAction::OpenNormal)),
+            (
+                tr(loc, "[o] 普通 Web", "[o] 一般 Web", "[o] Normal Web").into(),
+                open_norm_style,
+                Some(ClickAction::OpenNormal),
+            ),
             ("   ".into(), Style::default(), None),
-            ("[x] 停后端".into(), stop_norm_style, Some(ClickAction::StopNormal)),
+            (
+                tr(loc, "[x] 停后端", "[x] 停後端", "[x] Stop Web").into(),
+                stop_norm_style,
+                Some(ClickAction::StopNormal),
+            ),
         ],
     );
     frame.render_widget(Paragraph::new(row1), web_rows[1]);
@@ -645,17 +869,31 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         hit_map,
         web_rows[2],
         vec![
-            ("[s] 安全 Web".into(), open_safe_style, Some(ClickAction::OpenSafe)),
+            (
+                tr(loc, "[s] 安全 Web", "[s] 安全 Web", "[s] Safe Web").into(),
+                open_safe_style,
+                Some(ClickAction::OpenSafe),
+            ),
             ("   ".into(), Style::default(), None),
-            ("[k] 停安全".into(), stop_safe_style, Some(ClickAction::StopSafe)),
+            (
+                tr(loc, "[k] 停安全", "[k] 停安全", "[k] Stop Safe").into(),
+                stop_safe_style,
+                Some(ClickAction::StopSafe),
+            ),
         ],
     );
     frame.render_widget(Paragraph::new(row2), web_rows[2]);
+    let mode_lbl = app.open_mode.label_for(loc);
     let row3 = build_span_row(
         hit_map,
         web_rows[3],
         vec![(
-            format!("[m] 打开方式: {}", app.open_mode.label()),
+            trf!(
+                loc,
+                "[m] 打开方式: {mode_lbl}",
+                "[m] 開啟方式: {mode_lbl}",
+                "[m] Open mode: {mode_lbl}"
+            ),
             Style::default().fg(Color::Magenta),
             Some(ClickAction::ToggleOpenMode),
         )],
@@ -663,9 +901,12 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
     frame.render_widget(Paragraph::new(row3), web_rows[3]);
 
     // TUI 前端卡片
-    let tui_block = Block::default()
-        .borders(Borders::ALL)
-        .title(" TUI 前端 (dsh-tui) ");
+    let tui_block = Block::default().borders(Borders::ALL).title(tr(
+        loc,
+        " TUI 前端 (dsh-tui) ",
+        " TUI 前端 (dsh-tui) ",
+        " TUI Frontend (dsh-tui) ",
+    ));
     let tui_inner = tui_block.inner(cards[1]);
     frame.render_widget(tui_block, cards[1]);
     let tui_rows = Layout::default()
@@ -677,8 +918,13 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         ])
         .split(tui_inner);
     frame.render_widget(
-        Paragraph::new("前台交接：完整恢复终端后运行 dsh-tui，退出自动返回管理界面并反馈退出码。")
-            .wrap(Wrap { trim: true }),
+        Paragraph::new(tr(
+            loc,
+            "前台交接：完整恢复终端后运行 dsh-tui，退出自动返回管理界面并反馈退出码。",
+            "前景交接：完整還原終端後執行 dsh-tui，結束後自動返回管理介面並回報結束代碼。",
+            "Foreground handoff: restores terminal for dsh-tui and automatically returns here with its exit code.",
+        ))
+        .wrap(Wrap { trim: true }),
         tui_rows[0],
     );
     let launch_style = if app.can_launch_tui() {
@@ -691,13 +937,22 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
     } else {
         Style::default().fg(Color::DarkGray)
     };
+    let tui_gap = if tui_inner.width < 42 { "  " } else { "   " };
     let trow1 = build_span_row(
         hit_map,
         tui_rows[1],
         vec![
-            ("[t] 启动 dsh-tui".into(), launch_style, Some(ClickAction::LaunchTui)),
-            ("   ".into(), Style::default(), None),
-            ("[u] TUI 安全模式".into(), launch_style, Some(ClickAction::LaunchTuiSafe)),
+            (
+                tr(loc, "[t] 启动 dsh-tui", "[t] 啟動 dsh-tui", "[t] Launch dsh-tui").into(),
+                launch_style,
+                Some(ClickAction::LaunchTui),
+            ),
+            (tui_gap.into(), Style::default(), None),
+            (
+                tr(loc, "[u] TUI 安全模式", "[u] TUI 安全模式", "[u] Safe TUI").into(),
+                launch_style,
+                Some(ClickAction::LaunchTuiSafe),
+            ),
         ],
     );
     frame.render_widget(Paragraph::new(trow1), tui_rows[1]);
@@ -705,10 +960,14 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         hit_map,
         tui_rows[2],
         vec![
-            ("[D] 运行诊断".into(), doctor_style, Some(ClickAction::RunDoctor)),
-            ("   ".into(), Style::default(), None),
             (
-                "[j] 管理 dsh-tui →".into(),
+                tr(loc, "[D] 运行诊断", "[D] 執行診斷", "[D] Doctor").into(),
+                doctor_style,
+                Some(ClickAction::RunDoctor),
+            ),
+            (tui_gap.into(), Style::default(), None),
+            (
+                tr(loc, "[j] 管理 dsh-tui →", "[j] 管理 dsh-tui →", "[j] Manage dsh-tui →").into(),
                 Style::default().fg(Color::Cyan),
                 Some(ClickAction::GoTui),
             ),
@@ -725,9 +984,14 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(note_inner);
     frame.render_widget(
-        Paragraph::new("安全模式使用独立环境：干净数据目录、单独端口、浏览器 Cookie 按 localhost 隔离。日常会话不会出现在这里，也不会被修改。")
-            .style(Style::default().fg(Color::DarkGray))
-            .wrap(Wrap { trim: true }),
+        Paragraph::new(tr(
+            loc,
+            "安全模式使用独立环境：干净数据目录、单独端口、浏览器 Cookie 按 localhost 隔离。日常会话不会出现在这里，也不会被修改。",
+            "安全模式使用獨立環境：乾淨資料目錄、獨立連接埠、瀏覽器 Cookie 依 localhost 隔離。日常工作階段不會出現在此，也不會被修改。",
+            "Safe mode runs in an isolated environment: clean data dir, separate port, and localhost cookie isolation. Daily sessions are untouched.",
+        ))
+        .style(Style::default().fg(Color::DarkGray))
+        .wrap(Wrap { trim: true }),
         note_rows[0],
     );
     let go_line = build_span_row(
@@ -735,12 +999,18 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
         note_rows[1],
         vec![
             (
-                "内核也启动不了？无需先打开 Harness：".into(),
+                tr(
+                    loc,
+                    "内核也启动不了？无需先打开 Harness：",
+                    "核心也無法啟動？無需先開啟 Harness：",
+                    "Kernel won't start? Manage it directly: ",
+                )
+                .into(),
                 Style::default(),
                 None,
             ),
             (
-                "[g] 进入版本管理 →".into(),
+                tr(loc, "[g] 进入版本管理 →", "[g] 進入版本管理 →", "[g] Kernel Versions →").into(),
                 Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
                 Some(ClickAction::GoKernel),
             ),
@@ -750,6 +1020,7 @@ fn draw_launch(frame: &mut Frame, app: &App, area: Rect, hit_map: &mut HitMap) {
 }
 
 fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) {
+    let loc = app.locale;
     let confirm_height = if matches!(app.input_mode, InputMode::ConfirmUninstallCore { .. }) {
         6
     } else {
@@ -773,7 +1044,12 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
     let cores_block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(app.kernel_focus == KernelFocus::Cores))
-        .title(" 本机版本 ([Tab] 切换焦点) ");
+        .title(tr(
+            loc,
+            " 本机版本 ([Tab] 切换焦点) ",
+            " 本機版本 ([Tab] 切換焦點) ",
+            " Local Versions ([Tab] Switch Focus) ",
+        ));
     let cores_inner = cores_block.inner(main_rows[0]);
     frame.render_widget(cores_block, main_rows[0]);
 
@@ -785,9 +1061,15 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
 
     if let Some(ref s) = app.state {
         if s.cores.is_empty() {
+            let empty_msg = tr(
+                loc,
+                "未检测到可用内核，可以在下方安装。",
+                "未偵測到可用核心，可在下方安裝。",
+                "No usable kernel detected; you can install one below.",
+            );
             let msg = match &s.core_error {
-                Some(err) => format!("未检测到可用内核，可以在下方安装。\n{err}"),
-                None => "未检测到可用内核，可以在下方安装。".into(),
+                Some(err) => format!("{empty_msg}\n{err}"),
+                None => empty_msg.into(),
             };
             frame.render_widget(
                 Paragraph::new(msg)
@@ -801,11 +1083,15 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
                 .iter()
                 .map(|c| {
                     let kind = match c.uninstall_kind.as_deref() {
-                        Some("managed") => "管理器安装",
-                        Some(_) => "npm 全局安装",
-                        None => "外部安装",
+                        Some("managed") => tr(loc, "管理器安装", "管理器安裝", "managed"),
+                        Some(_) => tr(loc, "npm 全局安装", "npm 全域安裝", "npm global"),
+                        None => tr(loc, "外部安装", "外部安裝", "external"),
                     };
-                    let tag = if c.current { "[当前使用]" } else { "[可切换]" };
+                    let tag = if c.current {
+                        tr(loc, "[当前使用]", "[目前使用]", "[Active]")
+                    } else {
+                        tr(loc, "[可切换]", "[可切換]", "[Available]")
+                    };
                     let extra = if !c.uninstall_reason.is_empty() && !c.current {
                         format!(" · {}", c.uninstall_reason)
                     } else {
@@ -844,7 +1130,10 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
             }
         }
     } else {
-        frame.render_widget(Paragraph::new("读取中…"), cores_parts[0]);
+        frame.render_widget(
+            Paragraph::new(tr(loc, "读取中…", "讀取中…", "Loading…")),
+            cores_parts[0],
+        );
     }
 
     let switch_style = if app.can_switch_selected_core() {
@@ -862,13 +1151,25 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
         cores_parts[1],
         vec![
             (
-                "[Enter] 切换到选中版本".into(),
+                tr(
+                    loc,
+                    "[Enter] 切换到选中版本",
+                    "[Enter] 切換至所選版本",
+                    "[Enter] Switch to selected",
+                )
+                .into(),
                 switch_style,
                 Some(ClickAction::SwitchSelectedCore),
             ),
             ("   ".into(), Style::default(), None),
             (
-                "[d] 卸载选中版本".into(),
+                tr(
+                    loc,
+                    "[d] 卸载选中版本",
+                    "[d] 解除安裝所選版本",
+                    "[d] Uninstall selected",
+                )
+                .into(),
                 uninstall_style,
                 Some(ClickAction::PromptUninstallSelectedCore),
             ),
@@ -885,7 +1186,7 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Red))
-            .title(" 卸载确认 ");
+            .title(tr(loc, " 卸载确认 ", " 解除安裝確認 ", " Confirm Uninstall "));
         let inner = block.inner(main_rows[1]);
         frame.render_widget(block, main_rows[1]);
         let parts = Layout::default()
@@ -897,8 +1198,11 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
             ])
             .split(inner);
         frame.render_widget(
-            Paragraph::new(format!(
-                "卸载内核 {version}？将先停止普通和安全后端，再删除此安装目录。会话、配置和插件数据会保留。"
+            Paragraph::new(trf!(
+                loc,
+                "卸载内核 {version}？将先停止普通和安全后端，再删除此安装目录。会话、配置和插件数据会保留。",
+                "解除安裝核心 {version}？將先停止一般與安全後端，再刪除此安裝目錄。工作階段、設定與外掛資料會保留。",
+                "Uninstall kernel {version}? Stops normal and safe backends before removing this directory. Sessions, config, and plugins are preserved."
             ))
             .style(Style::default().fg(Color::Yellow)),
             parts[0],
@@ -912,13 +1216,13 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
             parts[2],
             vec![
                 (
-                    "[y] 确认卸载".into(),
+                    tr(loc, "[y] 确认卸载", "[y] 確認解除安裝", "[y] Confirm Uninstall").into(),
                     Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
                     Some(ClickAction::ConfirmUninstall),
                 ),
                 ("    ".into(), Style::default(), None),
                 (
-                    "[n / Esc] 取消".into(),
+                    tr(loc, "[n / Esc] 取消", "[n / Esc] 取消", "[n / Esc] Cancel").into(),
                     Style::default().fg(Color::Gray),
                     Some(ClickAction::CancelModal),
                 ),
@@ -931,12 +1235,18 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
     let form_block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(editing_ver))
-        .title(" 安装其他版本 ");
+        .title(tr(
+            loc,
+            " 安装其他版本 ",
+            " 安裝其他版本 ",
+            " Install Another Version ",
+        ));
     let form_inner = form_block.inner(main_rows[2]);
     frame.render_widget(form_block, main_rows[2]);
 
+    let compact_form = form_inner.width < 96;
     let ver_display = if app.core_query.version_input.is_empty() {
-        "<例如 0.1.5-rc.1>".to_string()
+        tr(loc, "<例如 0.1.5-rc.1>", "<例如 0.1.5-rc.1>", "<e.g. 0.1.5-rc.1>").to_string()
     } else {
         app.core_query.version_input.clone()
     };
@@ -947,31 +1257,39 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
     } else {
         Style::default().fg(Color::White)
     };
+    let form_sep = if compact_form { " | " } else { "   |   " };
+    let btn_gap = if compact_form { "  " } else { "   " };
     let form_line = build_span_row(
         hit_map,
         form_inner,
         vec![
             (
-                format!("精确版本 [e]: {ver_display}"),
+                trf!(
+                    loc,
+                    "精确版本 [e]: {ver_display}",
+                    "精確版本 [e]: {ver_display}",
+                    "Version [e]: {ver_display}"
+                ),
                 ver_style,
                 Some(ClickAction::EditField(EditField::CoreVersion)),
             ),
             (
                 if editing_ver {
-                    " [输入中]".into()
+                    tr(loc, " [输入中]", " [輸入中]", " [editing]").into()
                 } else {
                     String::new()
                 },
                 Style::default().fg(Color::Yellow),
                 None,
             ),
+            (form_sep.into(), Style::default().fg(Color::DarkGray), None),
             (
-                "   |   ".into(),
-                Style::default().fg(Color::DarkGray),
-                None,
-            ),
-            (
-                "[f] 获取可用版本".into(),
+                if compact_form {
+                    tr(loc, "[f] 获取版本", "[f] 取得版本", "[f] Fetch")
+                } else {
+                    tr(loc, "[f] 获取可用版本", "[f] 取得可用版本", "[f] Fetch versions")
+                }
+                .into(),
                 if app.busy || app.core_query.loading_list {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -979,9 +1297,14 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
                 },
                 Some(ClickAction::FetchVersions(QueryKind::Core)),
             ),
-            ("   ".into(), Style::default(), None),
+            (btn_gap.into(), Style::default(), None),
             (
-                "[v] 查看兼容声明".into(),
+                if compact_form {
+                    tr(loc, "[v] 查声明", "[v] 查聲明", "[v] Compat")
+                } else {
+                    tr(loc, "[v] 查看兼容声明", "[v] 檢視相容聲明", "[v] Check compat")
+                }
+                .into(),
                 if app.busy || app.core_query.loading_detail || app.core_query.loading_list {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -989,9 +1312,14 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
                 },
                 Some(ClickAction::LoadDetails(QueryKind::Core)),
             ),
-            ("   ".into(), Style::default(), None),
+            (btn_gap.into(), Style::default(), None),
             (
-                "[i] 安装并切换".into(),
+                if compact_form {
+                    tr(loc, "[i] 安装", "[i] 安裝", "[i] Install")
+                } else {
+                    tr(loc, "[i] 安装并切换", "[i] 安裝並切換", "[i] Install & switch")
+                }
+                .into(),
                 if app.busy {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -1017,6 +1345,7 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
         &mut app.core_query,
         QueryKind::Core,
         core_ver_focused,
+        loc,
         bottom[0],
         hit_map,
     );
@@ -1031,15 +1360,19 @@ fn draw_kernel(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMa
 }
 
 fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) {
+    let loc = app.locale;
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(4), Constraint::Min(8)])
         .split(area);
 
     // 状态栏 + 对齐 / 诊断工具条
-    let status_block = Block::default()
-        .borders(Borders::ALL)
-        .title(" dsh-tui 状态 ");
+    let status_block = Block::default().borders(Borders::ALL).title(tr(
+        loc,
+        " dsh-tui 状态 ",
+        " dsh-tui 狀態 ",
+        " dsh-tui Status ",
+    ));
     let status_inner = status_block.inner(rows[0]);
     frame.render_widget(status_block, rows[0]);
     let status_rows = Layout::default()
@@ -1050,43 +1383,55 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
     let (profile_ver, launcher_ver, dst_ver, align_label, align_style, compat_label, compat_style) =
         match &app.tui {
             Some(t) => {
-                let pv = t.profile_version.as_deref().unwrap_or("未安装");
+                let pv = t
+                    .profile_version
+                    .as_deref()
+                    .unwrap_or_else(|| tr(loc, "未安装", "未安裝", "Not installed"));
                 let lv = t
                     .current
                     .as_ref()
                     .map(|c| c.version.as_str())
-                    .unwrap_or("未找到");
+                    .unwrap_or_else(|| tr(loc, "未找到", "未找到", "Not found"));
                 let dv = t
                     .dst_launcher
                     .as_ref()
                     .map(|_| lv)
-                    .unwrap_or("未找到");
+                    .unwrap_or_else(|| tr(loc, "未找到", "未找到", "Not found"));
                 let (al, as_) = match t.alignment {
                     TuiAlignment::Aligned => (
-                        alignment_label(t.alignment),
+                        alignment_label_for(loc, t.alignment),
                         Style::default().fg(Color::Green),
                     ),
                     TuiAlignment::Misaligned => (
-                        alignment_label(t.alignment),
+                        alignment_label_for(loc, t.alignment),
                         Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
                     ),
-                    other => (alignment_label(other), Style::default().fg(Color::DarkGray)),
+                    other => (
+                        alignment_label_for(loc, other),
+                        Style::default().fg(Color::DarkGray),
+                    ),
                 };
                 let (cl, cs) = match &t.compat {
-                    Some(c) => (status_label(c.status), status_style(c.status)),
-                    None => ("未核验", Style::default().fg(Color::DarkGray)),
+                    Some(c) => (status_label_for(loc, c.status), status_style(c.status)),
+                    None => (
+                        tr(loc, "未核验", "未驗證", "Unknown"),
+                        Style::default().fg(Color::DarkGray),
+                    ),
                 };
                 (pv, lv, dv, al, as_, cl, cs)
             }
-            None => (
-                "读取中",
-                "读取中",
-                "读取中",
-                "读取中",
-                Style::default().fg(Color::DarkGray),
-                "读取中",
-                Style::default().fg(Color::DarkGray),
-            ),
+            None => {
+                let loading = tr(loc, "读取中", "讀取中", "Loading");
+                (
+                    loading,
+                    loading,
+                    loading,
+                    loading,
+                    Style::default().fg(Color::DarkGray),
+                    loading,
+                    Style::default().fg(Color::DarkGray),
+                )
+            }
         };
     let status_line = build_span_row(
         hit_map,
@@ -1098,13 +1443,31 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
                 None,
             ),
             ("  |  ".into(), Style::default().fg(Color::DarkGray), None),
-            (format!("启动器: {launcher_ver}"), Style::default(), None),
+            (
+                trf!(
+                    loc,
+                    "启动器: {launcher_ver}",
+                    "啟動器: {launcher_ver}",
+                    "Launcher: {launcher_ver}"
+                ),
+                Style::default(),
+                None,
+            ),
             ("  |  ".into(), Style::default().fg(Color::DarkGray), None),
             (format!("dst: {dst_ver}"), Style::default(), None),
             ("  ".into(), Style::default(), None),
             (format!("[{align_label}]"), align_style, None),
             (" ".into(), Style::default(), None),
-            (format!("[兼容:{compat_label}]"), compat_style, None),
+            (
+                trf!(
+                    loc,
+                    "[兼容:{compat_label}]",
+                    "[相容:{compat_label}]",
+                    "[Compat:{compat_label}]"
+                ),
+                compat_style,
+                None,
+            ),
         ],
     );
     frame.render_widget(Paragraph::new(status_line), status_rows[0]);
@@ -1129,18 +1492,22 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
         status_rows[1],
         vec![
             (
-                "[a] 对齐到 Profile".into(),
+                tr(loc, "[a] 对齐到 Profile", "[a] 對齊至 Profile", "[a] Align to Profile").into(),
                 align_p_style,
                 Some(ClickAction::AlignTuiToProfile),
             ),
             ("   ".into(), Style::default(), None),
             (
-                "[A] 对齐到启动器".into(),
+                tr(loc, "[A] 对齐到启动器", "[A] 對齊至啟動器", "[A] Align to Launcher").into(),
                 align_l_style,
                 Some(ClickAction::AlignTuiToLauncher),
             ),
             ("   ".into(), Style::default(), None),
-            ("[D] 运行诊断".into(), doctor_style, Some(ClickAction::RunDoctor)),
+            (
+                tr(loc, "[D] 运行诊断", "[D] 執行診斷", "[D] Run Doctor").into(),
+                doctor_style,
+                Some(ClickAction::RunDoctor),
+            ),
         ],
     );
     frame.render_widget(Paragraph::new(toolbar), status_rows[1]);
@@ -1155,7 +1522,12 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
     let managed_block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(managed_focused))
-        .title(" 本机托管版本 ([Tab] 切焦点) ");
+        .title(tr(
+            loc,
+            " 本机托管版本 ([Tab] 切焦点) ",
+            " 本機託管版本 ([Tab] 切焦點) ",
+            " Managed Versions ([Tab] Focus) ",
+        ));
     let managed_inner = managed_block.inner(cols[0]);
     frame.render_widget(managed_block, cols[0]);
     let managed_parts = Layout::default()
@@ -1166,10 +1538,22 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
 
     if let Some(ref t) = app.tui {
         if t.versions.is_empty() {
+            let none_prefix = tr(
+                loc,
+                "未检测到本机 dsh-tui 安装。",
+                "未偵測到本機 dsh-tui 安裝。",
+                "No local dsh-tui installation detected.",
+            );
             let msg = match (&t.launcher_error, &t.profile_error) {
-                (Some(err), _) => format!("未检测到本机 dsh-tui 安装。\n{err}"),
-                (_, Some(err)) => format!("未检测到本机 dsh-tui 安装。\n{err}"),
-                _ => "未检测到本机 dsh-tui 安装，可在右侧获取 npm 版本后安装。".into(),
+                (Some(err), _) => format!("{none_prefix}\n{err}"),
+                (_, Some(err)) => format!("{none_prefix}\n{err}"),
+                _ => tr(
+                    loc,
+                    "未检测到本机 dsh-tui 安装，可在右侧获取 npm 版本后安装。",
+                    "未偵測到本機 dsh-tui 安裝，可在右側取得 npm 版本後安裝。",
+                    "No local dsh-tui detected; fetch npm versions on the right to install.",
+                )
+                .into(),
             };
             frame.render_widget(
                 Paragraph::new(msg)
@@ -1183,11 +1567,15 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
                 .iter()
                 .map(|v| {
                     let kind = match v.uninstall_kind.as_deref() {
-                        Some("managed") => "管理器安装",
-                        Some(_) => "npm 全局安装",
-                        None => "外部安装",
+                        Some("managed") => tr(loc, "管理器安装", "管理器安裝", "managed"),
+                        Some(_) => tr(loc, "npm 全局安装", "npm 全域安裝", "npm global"),
+                        None => tr(loc, "外部安装", "外部安裝", "external"),
                     };
-                    let tag = if v.current { "[当前使用]" } else { "[可切换]" };
+                    let tag = if v.current {
+                        tr(loc, "[当前使用]", "[目前使用]", "[Active]")
+                    } else {
+                        tr(loc, "[可切换]", "[可切換]", "[Available]")
+                    };
                     let extra = if !v.uninstall_reason.is_empty() && !v.current {
                         format!(" · {}", v.uninstall_reason)
                     } else {
@@ -1226,7 +1614,10 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
             }
         }
     } else {
-        frame.render_widget(Paragraph::new("读取中…"), managed_parts[0]);
+        frame.render_widget(
+            Paragraph::new(tr(loc, "读取中…", "讀取中…", "Loading…")),
+            managed_parts[0],
+        );
     }
 
     let switch_style = if app.can_switch_selected_tui() {
@@ -1244,13 +1635,13 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
         managed_parts[1],
         vec![
             (
-                "[Enter] 切换".into(),
+                tr(loc, "[Enter] 切换", "[Enter] 切換", "[Enter] Switch").into(),
                 switch_style,
                 Some(ClickAction::SwitchSelectedTui),
             ),
             ("   ".into(), Style::default(), None),
             (
-                "[d] 卸载".into(),
+                tr(loc, "[d] 卸载", "[d] 解除安裝", "[d] Uninstall").into(),
                 uninstall_style,
                 Some(ClickAction::PromptUninstallSelectedTui),
             ),
@@ -1273,7 +1664,12 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
     let form_block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(editing_ver))
-        .title(" npm 发布版本 · @deepseek-harness-tui/dsh-tui ");
+        .title(tr(
+            loc,
+            " npm 发布版本 · @deepseek-harness-tui/dsh-tui ",
+            " npm 發佈版本 · @deepseek-harness-tui/dsh-tui ",
+            " npm Releases · @deepseek-harness-tui/dsh-tui ",
+        ));
     let form_inner = form_block.inner(right_parts[0]);
     frame.render_widget(form_block, right_parts[0]);
     let form_rows = Layout::default()
@@ -1281,7 +1677,7 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
         .constraints([Constraint::Length(1), Constraint::Length(1)])
         .split(form_inner);
     let ver_display = if app.tui_query.version_input.is_empty() {
-        "<例如 0.21.1>".to_string()
+        tr(loc, "<例如 0.21.1>", "<例如 0.21.1>", "<e.g. 0.21.1>").to_string()
     } else {
         app.tui_query.version_input.clone()
     };
@@ -1290,7 +1686,12 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
         form_rows[0],
         vec![
             (
-                format!("精确版本 [e]: {ver_display}"),
+                trf!(
+                    loc,
+                    "精确版本 [e]: {ver_display}",
+                    "精確版本 [e]: {ver_display}",
+                    "Version [e]: {ver_display}"
+                ),
                 if editing_ver {
                     Style::default()
                         .fg(Color::Yellow)
@@ -1301,19 +1702,25 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
                 Some(ClickAction::EditField(EditField::TuiVersion)),
             ),
             (
-                if editing_ver { " [输入中]" } else { "" }.into(),
+                if editing_ver {
+                    tr(loc, " [输入中]", " [輸入中]", " [editing]")
+                } else {
+                    ""
+                }
+                .into(),
                 Style::default().fg(Color::Yellow),
                 None,
             ),
         ],
     );
     frame.render_widget(Paragraph::new(ver_line), form_rows[0]);
+    let narrow_tui_form = form_inner.width < 52;
     let btn_line = build_span_row(
         hit_map,
         form_rows[1],
         vec![
             (
-                "[f] 获取版本".into(),
+                tr(loc, "[f] 获取版本", "[f] 取得版本", "[f] Fetch").into(),
                 if app.busy || app.tui_query.loading_list {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -1323,7 +1730,7 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
             ),
             ("  ".into(), Style::default(), None),
             (
-                "[v] 查声明".into(),
+                tr(loc, "[v] 查声明", "[v] 查聲明", "[v] Compat").into(),
                 if app.busy || app.tui_query.loading_detail || app.tui_query.loading_list {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -1333,7 +1740,17 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
             ),
             ("  ".into(), Style::default(), None),
             (
-                "[i] 安装(启动器+profile)".into(),
+                if narrow_tui_form {
+                    tr(loc, "[i] 安装", "[i] 安裝", "[i] Install")
+                } else {
+                    tr(
+                        loc,
+                        "[i] 安装(启动器+profile)",
+                        "[i] 安裝(啟動器+profile)",
+                        "[i] Install (launcher+profile)",
+                    )
+                }
+                .into(),
                 if app.can_install_tui() {
                     Style::default()
                         .fg(Color::Green)
@@ -1353,13 +1770,13 @@ fn draw_tui(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) 
         &mut app.tui_query,
         QueryKind::Tui,
         ver_focused,
+        loc,
         right_parts[1],
         hit_map,
     );
 
     let report_focused = app.tui_focus == TuiFocus::Report;
-    let show_doctor = app.doctor_show
-        && !matches!(app.doctor, DoctorView::Idle);
+    let show_doctor = app.doctor_show && !matches!(app.doctor, DoctorView::Idle);
     if show_doctor {
         draw_doctor_panel(frame, app, report_focused, right_parts[2], hit_map);
     } else {
@@ -1381,10 +1798,16 @@ fn draw_doctor_panel(
     area: Rect,
     hit_map: &mut HitMap,
 ) {
+    let loc = app.locale;
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(focused))
-        .title(" 诊断报告 ([Enter] 切换诊断/兼容声明) ");
+        .title(tr(
+            loc,
+            " 诊断报告 ([Enter] 切换诊断/兼容声明) ",
+            " 診斷報告 ([Enter] 切換診斷/相容聲明) ",
+            " Diagnostics ([Enter] Toggle Doctor/Compat) ",
+        ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     hit_map.add_scroll(inner, ScrollTarget::TuiReport);
@@ -1393,33 +1816,59 @@ fn draw_doctor_panel(
     match &app.doctor {
         DoctorView::Idle => {
             lines.push(Line::styled(
-                "按 [D] 运行 dsh-tui 诊断：node/dsh/pnpm、版本对齐、内核兼容与密钥配置状态。",
+                tr(
+                    loc,
+                    "按 [D] 运行 dsh-tui 诊断：node/dsh/pnpm、版本对齐、内核兼容与密钥配置状态。",
+                    "按 [D] 執行 dsh-tui 診斷：node/dsh/pnpm、版本對齊、核心相容與金鑰設定狀態。",
+                    "Press [D] to run dsh-tui diagnostics: node/dsh/pnpm, alignment, kernel compat, and key status.",
+                ),
                 Style::default().fg(Color::DarkGray),
             ));
         }
         DoctorView::Loading => {
             lines.push(Line::styled(
-                "正在运行诊断…",
+                tr(loc, "正在运行诊断…", "正在執行診斷…", "Running diagnostics…"),
                 Style::default().fg(Color::Cyan),
             ));
         }
         DoctorView::Error(err) => {
             lines.push(Line::styled(
-                format!("诊断失败：{err}"),
+                trf!(
+                    loc,
+                    "诊断失败：{err}",
+                    "診斷失敗：{err}",
+                    "Diagnostics failed: {err}"
+                ),
                 Style::default().fg(Color::Red),
             ));
         }
         DoctorView::Loaded(report) => {
             let ok_count = report.checks.iter().filter(|c| c.ok).count();
             let fail_count = report.checks.len() - ok_count;
+            let align_lbl = alignment_label_for(loc, report.alignment);
+            let key_lbl = if report.ui_key_configured {
+                tr(loc, "已配置", "已設定", "configured")
+            } else {
+                tr(loc, "未配置", "未設定", "not configured")
+            };
             lines.push(Line::from(vec![
                 Span::styled(
-                    format!("✓ {ok_count} 项通过"),
+                    trf!(
+                        loc,
+                        "✓ {ok_count} 项通过",
+                        "✓ {ok_count} 項通過",
+                        "✓ {ok_count} passed"
+                    ),
                     Style::default().fg(Color::Green),
                 ),
                 Span::raw("  "),
                 Span::styled(
-                    format!("✗ {fail_count} 项待处理"),
+                    trf!(
+                        loc,
+                        "✗ {fail_count} 项待处理",
+                        "✗ {fail_count} 項待處理",
+                        "✗ {fail_count} pending"
+                    ),
                     if fail_count > 0 {
                         Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
                     } else {
@@ -1427,10 +1876,11 @@ fn draw_doctor_panel(
                     },
                 ),
                 Span::styled(
-                    format!(
-                        "  · 对齐: {} · 密钥: {}",
-                        alignment_label(report.alignment),
-                        if report.ui_key_configured { "已配置" } else { "未配置" }
+                    trf!(
+                        loc,
+                        "  · 对齐: {align_lbl} · 密钥: {key_lbl}",
+                        "  · 對齊: {align_lbl} · 金鑰: {key_lbl}",
+                        "  · Align: {align_lbl} · Key: {key_lbl}"
                     ),
                     Style::default().fg(Color::DarkGray),
                 ),
@@ -1448,7 +1898,12 @@ fn draw_doctor_panel(
                 ]));
             }
             lines.push(Line::styled(
-                "诊断只报告密钥是否配置，不读取其值。",
+                tr(
+                    loc,
+                    "诊断只报告密钥是否配置，不读取其值。",
+                    "診斷僅回報金鑰是否設定，不讀取其值。",
+                    "Diagnostics only check whether keys are configured; secret values are never read.",
+                ),
                 Style::default().fg(Color::DarkGray),
             ));
         }
@@ -1469,6 +1924,7 @@ fn draw_doctor_panel(
 }
 
 fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) {
+    let loc = app.locale;
     // 共享配置面板高度：基础 5 行 + 展开的差异行（有界）。
     let diff_lines = shared_diff_lines(app);
     let expanded_extra = if app.shared_expanded {
@@ -1488,11 +1944,16 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
     draw_shared_panel(frame, app, rows[0], &diff_lines, hit_map);
 
     let prof_label = if app.selected_profile.is_empty() {
-        "无".to_string()
+        tr(loc, "无", "無", "None").to_string()
     } else {
         app.selected_profile.clone()
     };
-    let prof_block = Block::default().borders(Borders::ALL).title(" 插件管理 ");
+    let prof_block = Block::default().borders(Borders::ALL).title(tr(
+        loc,
+        " 插件管理 ",
+        " 外掛管理 ",
+        " Plugin Management ",
+    ));
     let prof_inner = prof_block.inner(rows[1]);
     frame.render_widget(prof_block, rows[1]);
     let prof_line = build_span_row(
@@ -1500,14 +1961,25 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
         prof_inner,
         vec![
             (
-                format!("环境 [p 切换]: {prof_label}"),
+                trf!(
+                    loc,
+                    "环境 [p 切换]: {prof_label}",
+                    "環境 [p 切換]: {prof_label}",
+                    "Profile [p]: {prof_label}"
+                ),
                 Style::default()
                     .fg(Color::Cyan)
                     .add_modifier(Modifier::BOLD),
                 Some(ClickAction::CycleProfile),
             ),
             (
-                "   修改前会停止普通后端，完成后手动启动。".into(),
+                tr(
+                    loc,
+                    "   修改前会停止普通后端，完成后手动启动。",
+                    "   修改前會停止一般後端，完成後請手動啟動。",
+                    "   Stops normal backend before changes; restart manually afterward.",
+                )
+                .into(),
                 Style::default().fg(Color::DarkGray),
                 None,
             ),
@@ -1532,7 +2004,7 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
     let installed_block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(app.plugin_focus == PluginFocus::Installed))
-        .title(" 已装插件 ");
+        .title(tr(loc, " 已装插件 ", " 已裝外掛 ", " Installed Plugins "));
     let installed_inner = installed_block.inner(left_parts[0]);
     frame.render_widget(installed_block, left_parts[0]);
 
@@ -1556,8 +2028,13 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             );
         } else if profile.plugins.is_empty() {
             frame.render_widget(
-                Paragraph::new("此环境没有第三方插件。")
-                    .style(Style::default().fg(Color::DarkGray)),
+                Paragraph::new(tr(
+                    loc,
+                    "此环境没有第三方插件。",
+                    "此環境沒有第三方外掛。",
+                    "No third-party plugins in this profile.",
+                ))
+                .style(Style::default().fg(Color::DarkGray)),
                 installed_layout[0],
             );
         } else {
@@ -1573,23 +2050,28 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
                 .iter()
                 .map(|pl| {
                     let badge = if pl.name == TUI_PACKAGE {
-                        "[受保护]".to_string()
+                        tr(loc, "[受保护]", "[受保護]", "[Protected]")
                     } else if pl.enabled {
-                        "[已启用]".into()
+                        tr(loc, "[已启用]", "[已啟用]", "[Enabled]")
                     } else {
-                        "[已停用]".into()
+                        tr(loc, "[已停用]", "[已停用]", "[Disabled]")
                     };
-                    let ver = pl.version.as_deref().unwrap_or("未安装 / 链接失效");
+                    let ver = pl.version.as_deref().unwrap_or_else(|| {
+                        tr(loc, "未安装 / 链接失效", "未安裝 / 連結失效", "not installed / broken")
+                    });
                     let src = if pl.local {
-                        "本地源码".to_string()
+                        tr(loc, "本地源码", "本機原始碼", "local source").to_string()
                     } else {
-                        format!(
-                            "版本声明 {}",
-                            if pl.spec.is_empty() {
-                                "未声明"
-                            } else {
-                                &pl.spec
-                            }
+                        let spec_lbl = if pl.spec.is_empty() {
+                            tr(loc, "未声明", "未聲明", "undeclared")
+                        } else {
+                            &pl.spec
+                        };
+                        trf!(
+                            loc,
+                            "版本声明 {spec_lbl}",
+                            "版本聲明 {spec_lbl}",
+                            "spec {spec_lbl}"
                         )
                     };
                     let mut lines =
@@ -1598,7 +2080,12 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
                     if app.expanded_installed_plugins.contains(&key) {
                         if pl.peers.is_empty() {
                             lines.push(Line::styled(
-                                "  未声明内核兼容范围",
+                                tr(
+                                    loc,
+                                    "  未声明内核兼容范围",
+                                    "  未聲明核心相容範圍",
+                                    "  No kernel peer range declared",
+                                ),
                                 Style::default().fg(Color::DarkGray),
                             ));
                         } else {
@@ -1649,26 +2136,52 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
         }
     } else {
         frame.render_widget(
-            Paragraph::new("还没有可管理的 profile。首次普通启动后可在这里管理插件。")
-                .style(Style::default().fg(Color::DarkGray))
-                .wrap(Wrap { trim: true }),
+            Paragraph::new(tr(
+                loc,
+                "还没有可管理的 profile。首次普通启动后可在这里管理插件。",
+                "尚無可管理的 profile。首次一般啟動後可在此管理外掛。",
+                "No manageable profiles yet. Launch normal mode once to initialize profiles.",
+            ))
+            .style(Style::default().fg(Color::DarkGray))
+            .wrap(Wrap { trim: true }),
             installed_layout[0],
         );
     }
 
-    let toggle_label = if plugin_enabled { "[t] 停用" } else { "[t] 启用" };
-    let can_act = !app.busy && has_selected_plugin && !protected;
     let narrow = cols[0].width < 42;
+    let toggle_label = if narrow {
+        if plugin_enabled {
+            tr(loc, "[t] 停用", "[t] 停用", "[t] Off")
+        } else {
+            tr(loc, "[t] 启用", "[t] 啟用", "[t] On")
+        }
+    } else if plugin_enabled {
+        tr(loc, "[t] 停用", "[t] 停用", "[t] Disable")
+    } else {
+        tr(loc, "[t] 启用", "[t] 啟用", "[t] Enable")
+    };
+    let can_act = !app.busy && has_selected_plugin && !protected;
     let sync_target = app.sync_target_profile();
     let sync_label = match sync_target {
-        Some(_) if narrow => "[S] 同步".to_string(),
-        Some(to) => format!("[S] 同步到 {to}"),
-        None => "[S] 同步".into(),
+        Some(_) if narrow => tr(loc, "[S] 同步", "[S] 同步", "[S] Sync").to_string(),
+        Some(to) => trf!(
+            loc,
+            "[S] 同步到 {to}",
+            "[S] 同步至 {to}",
+            "[S] Sync to {to}"
+        ),
+        None => tr(loc, "[S] 同步", "[S] 同步", "[S] Sync").into(),
     };
     let can_sync = can_act && sync_target.is_some();
+    let tb_gap = if narrow { " " } else { "  " };
     let mut toolbar_segments = vec![
         (
-            if narrow { "[c] 版本" } else { "[c] 切换版本" }.into(),
+            if narrow {
+                tr(loc, "[c] 版本", "[c] 版本", "[c] Ver")
+            } else {
+                tr(loc, "[c] 切换版本", "[c] 切換版本", "[c] Version")
+            }
+            .into(),
             if can_act && !selected_is_local {
                 Style::default().fg(Color::Cyan)
             } else {
@@ -1676,7 +2189,7 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             },
             Some(ClickAction::ViewSwitchSelectedPlugin),
         ),
-        ("  ".into(), Style::default(), None),
+        (tb_gap.into(), Style::default(), None),
         (
             toggle_label.into(),
             if can_act {
@@ -1686,9 +2199,14 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             },
             Some(ClickAction::ToggleSelectedPlugin),
         ),
-        ("  ".into(), Style::default(), None),
+        (tb_gap.into(), Style::default(), None),
         (
-            "[r] 移除".into(),
+            if narrow {
+                tr(loc, "[r] 移除", "[r] 移除", "[r] Del")
+            } else {
+                tr(loc, "[r] 移除", "[r] 移除", "[r] Remove")
+            }
+            .into(),
             if can_act {
                 Style::default().fg(Color::Red)
             } else {
@@ -1696,7 +2214,7 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             },
             Some(ClickAction::PromptRemoveSelectedPlugin),
         ),
-        ("  ".into(), Style::default(), None),
+        (tb_gap.into(), Style::default(), None),
         (
             sync_label,
             if can_sync {
@@ -1710,7 +2228,7 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
     if !narrow {
         toolbar_segments.push(("  ".into(), Style::default(), None));
         toolbar_segments.push((
-            "[Space] 详情".into(),
+            tr(loc, "[Space] 详情", "[Space] 詳情", "[Space] Details").into(),
             if has_selected_plugin {
                 Style::default().fg(Color::Gray)
             } else {
@@ -1726,7 +2244,7 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::Red))
-            .title(" 移除确认 ");
+            .title(tr(loc, " 移除确认 ", " 移除確認 ", " Confirm Removal "));
         let inner = block.inner(left_parts[1]);
         frame.render_widget(block, left_parts[1]);
         let parts = Layout::default()
@@ -1734,8 +2252,11 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             .constraints([Constraint::Min(1), Constraint::Length(1)])
             .split(inner);
         frame.render_widget(
-            Paragraph::new(format!(
-                "确认从 {profile} 移除插件 {package}？（不删除会话或本地源码）"
+            Paragraph::new(trf!(
+                loc,
+                "确认从 {profile} 移除插件 {package}？（不删除会话或本地源码）",
+                "確認從 {profile} 移除外掛 {package}？（不刪除工作階段或本機原始碼）",
+                "Remove plugin {package} from {profile}? (Sessions and local source are kept)"
             ))
             .style(Style::default().fg(Color::Yellow)),
             parts[0],
@@ -1745,13 +2266,13 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             parts[1],
             vec![
                 (
-                    "[y] 确认移除".into(),
+                    tr(loc, "[y] 确认移除", "[y] 確認移除", "[y] Confirm Remove").into(),
                     Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
                     Some(ClickAction::ConfirmRemovePlugin),
                 ),
                 ("    ".into(), Style::default(), None),
                 (
-                    "[n / Esc] 取消".into(),
+                    tr(loc, "[n / Esc] 取消", "[n / Esc] 取消", "[n / Esc] Cancel").into(),
                     Style::default().fg(Color::Gray),
                     Some(ClickAction::CancelModal),
                 ),
@@ -1776,7 +2297,12 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
     let form_block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(edit_pkg || edit_ver))
-        .title(" 安装或切换插件版本 ");
+        .title(tr(
+            loc,
+            " 安装或切换插件版本 ",
+            " 安裝或切換外掛版本 ",
+            " Install or Switch Plugin Version ",
+        ));
     let form_inner = form_block.inner(right_parts[0]);
     frame.render_widget(form_block, right_parts[0]);
     let form_rows = Layout::default()
@@ -1784,13 +2310,20 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
         .constraints([Constraint::Length(1), Constraint::Length(1)])
         .split(form_inner);
 
+    let narrow_plug_form = form_inner.width < 56;
     let pkg_display = if app.plugin_name_input.is_empty() {
-        "<例如 dsh-better-sidebar>".to_string()
+        tr(
+            loc,
+            "<例如 dsh-better-sidebar>",
+            "<例如 dsh-better-sidebar>",
+            "<e.g. dsh-better-sidebar>",
+        )
+        .to_string()
     } else {
         app.plugin_name_input.clone()
     };
     let ver_display = if app.plugin_query.version_input.is_empty() {
-        "<例如 0.19.1>".to_string()
+        tr(loc, "<例如 0.19.1>", "<例如 0.19.1>", "<e.g. 0.19.1>").to_string()
     } else {
         app.plugin_query.version_input.clone()
     };
@@ -1799,7 +2332,12 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
         form_rows[0],
         vec![
             (
-                format!("npm 包名 [n]: {pkg_display}"),
+                trf!(
+                    loc,
+                    "npm 包名 [n]: {pkg_display}",
+                    "npm 套件名 [n]: {pkg_display}",
+                    "Package [n]: {pkg_display}"
+                ),
                 if edit_pkg {
                     Style::default()
                         .fg(Color::Yellow)
@@ -1811,7 +2349,12 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
             ),
             ("   ".into(), Style::default(), None),
             (
-                format!("精确版本 [e]: {ver_display}"),
+                trf!(
+                    loc,
+                    "精确版本 [e]: {ver_display}",
+                    "精確版本 [e]: {ver_display}",
+                    "Version [e]: {ver_display}"
+                ),
                 if edit_ver {
                     Style::default()
                         .fg(Color::Yellow)
@@ -1825,12 +2368,18 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
     );
     frame.render_widget(Paragraph::new(input_line), form_rows[0]);
 
+    let pbtn_gap = if narrow_plug_form { "  " } else { "   " };
     let btn_line = build_span_row(
         hit_map,
         form_rows[1],
         vec![
             (
-                "[f] 获取可用版本".into(),
+                if narrow_plug_form {
+                    tr(loc, "[f] 获取版本", "[f] 取得版本", "[f] Fetch")
+                } else {
+                    tr(loc, "[f] 获取可用版本", "[f] 取得可用版本", "[f] Fetch versions")
+                }
+                .into(),
                 if app.busy || app.plugin_query.loading_list {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -1838,9 +2387,14 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
                 },
                 Some(ClickAction::FetchVersions(QueryKind::Plugin)),
             ),
-            ("   ".into(), Style::default(), None),
+            (pbtn_gap.into(), Style::default(), None),
             (
-                "[v] 查看兼容声明".into(),
+                if narrow_plug_form {
+                    tr(loc, "[v] 查声明", "[v] 查聲明", "[v] Compat")
+                } else {
+                    tr(loc, "[v] 查看兼容声明", "[v] 檢視相容聲明", "[v] Check compat")
+                }
+                .into(),
                 if app.busy || app.plugin_query.loading_detail || app.plugin_query.loading_list {
                     Style::default().fg(Color::DarkGray)
                 } else {
@@ -1848,9 +2402,14 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
                 },
                 Some(ClickAction::LoadDetails(QueryKind::Plugin)),
             ),
-            ("   ".into(), Style::default(), None),
+            (pbtn_gap.into(), Style::default(), None),
             (
-                "[i] 安装指定版本".into(),
+                if narrow_plug_form {
+                    tr(loc, "[i] 安装", "[i] 安裝", "[i] Install")
+                } else {
+                    tr(loc, "[i] 安装指定版本", "[i] 安裝指定版本", "[i] Install version")
+                }
+                .into(),
                 if app.can_install_plugin() {
                     Style::default()
                         .fg(Color::Green)
@@ -1871,6 +2430,7 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
         &mut app.plugin_query,
         QueryKind::Plugin,
         ver_focused,
+        loc,
         right_parts[1],
         hit_map,
     );
@@ -1886,9 +2446,15 @@ fn draw_plugins(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitM
 
 /// 共享配置差异摘要行（展开时显示，有界）。
 fn shared_diff_lines(app: &App) -> Vec<Line<'static>> {
+    let loc = app.locale;
     let Some(report) = &app.shared else {
         return vec![Line::styled(
-            "共享配置状态读取中…",
+            tr(
+                loc,
+                "共享配置状态读取中…",
+                "共用設定狀態讀取中…",
+                "Loading shared config status…",
+            ),
             Style::default().fg(Color::DarkGray),
         )];
     };
@@ -1911,12 +2477,14 @@ fn shared_diff_lines(app: &App) -> Vec<Line<'static>> {
                         (None, true) => "insert".to_string(),
                     }
                 } else {
-                    e.id.as_deref().unwrap_or("<无 id>").to_string()
+                    e.id.as_deref()
+                        .unwrap_or_else(|| tr(loc, "<无 id>", "<無 id>", "<no id>"))
+                        .to_string()
                 }
             })
             .collect();
         if ids.is_empty() {
-            "（无）".into()
+            tr(loc, "（无）", "（無）", "(none)").into()
         } else {
             let joined = ids.join(", ");
             if joined.width() > 64 {
@@ -1930,37 +2498,69 @@ fn shared_diff_lines(app: &App) -> Vec<Line<'static>> {
     };
     if !report.drift_ids.is_empty() {
         lines.push(Line::styled(
-            format!("漂移条目: {}", report.drift_ids.join(", ")),
+            trf!(
+                loc,
+                "漂移条目: {}",
+                "漂移項目: {}",
+                "Drifted: {}",
+                report.drift_ids.join(", ")
+            ),
             Style::default().fg(Color::Yellow),
         ));
     }
     if !report.only_in_web.is_empty() {
         lines.push(Line::styled(
-            format!("仅 web: {}", report.only_in_web.join(", ")),
+            trf!(
+                loc,
+                "仅 web: {}",
+                "僅 web: {}",
+                "web only: {}",
+                report.only_in_web.join(", ")
+            ),
             Style::default().fg(Color::Gray),
         ));
     }
     if !report.only_in_tui.is_empty() {
         lines.push(Line::styled(
-            format!("仅 dsh-tui: {}", report.only_in_tui.join(", ")),
+            trf!(
+                loc,
+                "仅 dsh-tui: {}",
+                "僅 dsh-tui: {}",
+                "dsh-tui only: {}",
+                report.only_in_tui.join(", ")
+            ),
             Style::default().fg(Color::Gray),
         ));
     }
     if !report.only_in_shared.is_empty() {
         lines.push(Line::styled(
-            format!("仅共享: {}", report.only_in_shared.join(", ")),
+            trf!(
+                loc,
+                "仅共享: {}",
+                "僅共用: {}",
+                "shared only: {}",
+                report.only_in_shared.join(", ")
+            ),
             Style::default().fg(Color::Gray),
         ));
     }
     if lines.is_empty() {
         lines.push(Line::styled(
-            "两侧与共享正本没有可见差异。",
+            tr(
+                loc,
+                "两侧与共享正本没有可见差异。",
+                "兩側與共用正本沒有可見差異。",
+                "No visible differences between profiles and shared config.",
+            ),
             Style::default().fg(Color::DarkGray),
         ));
     }
     lines.push(Line::styled(
-        format!(
+        trf!(
+            loc,
             "条目 id · 共享: {} · web: {} · tui: {}",
+            "項目 id · 共用: {} · web: {} · tui: {}",
+            "Entry IDs · shared: {} · web: {} · tui: {}",
             ids_of("shared"),
             ids_of("web"),
             ids_of("dsh-tui")
@@ -1977,11 +2577,17 @@ fn draw_shared_panel(
     diff_lines: &[Line<'static>],
     hit_map: &mut HitMap,
 ) {
+    let loc = app.locale;
     let focused = app.plugin_focus == PluginFocus::Shared;
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(focused))
-        .title(" Web + TUI 共享配置 ([Space] 展开差异) ");
+        .title(tr(
+            loc,
+            " Web + TUI 共享配置 ([Space] 展开差异) ",
+            " Web + TUI 共用設定 ([Space] 展開差異) ",
+            " Web + TUI Shared Config ([Space] Toggle Diff) ",
+        ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.height == 0 {
@@ -1999,10 +2605,13 @@ fn draw_shared_panel(
                 SharedConfigStatus::Empty => Style::default().fg(Color::DarkGray),
             };
             (
-                shared_status_label(r.status),
+                shared_status_label_for(loc, r.status),
                 style,
-                format!(
+                trf!(
+                    loc,
                     "共享 {} · web {} · dsh-tui {} · 漂移 {} 项",
+                    "共用 {} · web {} · dsh-tui {} · 漂移 {} 項",
+                    "shared {} · web {} · dsh-tui {} · drift {}",
                     r.shared_count,
                     r.web_count,
                     r.tui_count,
@@ -2011,7 +2620,7 @@ fn draw_shared_panel(
             )
         }
         None => (
-            "读取中",
+            tr(loc, "读取中", "讀取中", "Loading"),
             Style::default().fg(Color::DarkGray),
             String::new(),
         ),
@@ -2036,15 +2645,24 @@ fn draw_shared_panel(
         hit_map,
         rows[0],
         vec![
-            (format!("状态: {status_label_text}"), status_style, None),
+            (
+                trf!(
+                    loc,
+                    "状态: {status_label_text}",
+                    "狀態: {status_label_text}",
+                    "Status: {status_label_text}"
+                ),
+                status_style,
+                None,
+            ),
             ("   ".into(), Style::default(), None),
             (counts, Style::default().fg(Color::DarkGray), None),
             ("   ".into(), Style::default(), None),
             (
                 if app.shared_expanded {
-                    "▼ 差异"
+                    tr(loc, "▼ 差异", "▼ 差異", "▼ Diff")
                 } else {
-                    "▶ 差异"
+                    tr(loc, "▶ 差异", "▶ 差異", "▶ Diff")
                 }
                 .into(),
                 Style::default().fg(Color::Cyan),
@@ -2068,30 +2686,51 @@ fn draw_shared_panel(
             Style::default().fg(Color::DarkGray)
         }
     };
+    let compact_shared = inner.width < 92;
     let btn_line = build_span_row(
         hit_map,
         rows[1],
         vec![
             (
-                "[W] 整合(Web 优先)".into(),
+                if compact_shared {
+                    tr(loc, "[W] 整合(Web 优先)", "[W] 整合(Web 優先)", "[W] Unify (Web)")
+                } else {
+                    tr(
+                        loc,
+                        "[W] 整合(Web 优先)",
+                        "[W] 整合(Web 優先)",
+                        "[W] Unify (Web first)",
+                    )
+                }
+                .into(),
                 btn_style(can_unify),
                 Some(ClickAction::SharedUnifyWeb),
             ),
             ("  ".into(), Style::default(), None),
             (
-                "[T] 整合(TUI 优先)".into(),
+                if compact_shared {
+                    tr(loc, "[T] 整合(TUI 优先)", "[T] 整合(TUI 優先)", "[T] Unify (TUI)")
+                } else {
+                    tr(
+                        loc,
+                        "[T] 整合(TUI 优先)",
+                        "[T] 整合(TUI 優先)",
+                        "[T] Unify (TUI first)",
+                    )
+                }
+                .into(),
                 btn_style(can_unify),
                 Some(ClickAction::SharedUnifyTui),
             ),
             ("  ".into(), Style::default(), None),
             (
-                "[M] 合并漂移".into(),
+                tr(loc, "[M] 合并漂移", "[M] 合併漂移", "[M] Merge drift").into(),
                 btn_style(can_merge),
                 Some(ClickAction::SharedMerge),
             ),
             ("  ".into(), Style::default(), None),
             (
-                "[U] 拆回独立".into(),
+                tr(loc, "[U] 拆回独立", "[U] 拆回獨立", "[U] Split").into(),
                 btn_style(can_merge),
                 Some(ClickAction::SharedSplit),
             ),
@@ -2100,8 +2739,13 @@ fn draw_shared_panel(
     frame.render_widget(Paragraph::new(btn_line), rows[1]);
 
     frame.render_widget(
-        Paragraph::new("变更均自动备份；dshm 内置安全模式使用隔离 DSH_HOME，不受整合/拆回影响。")
-            .style(Style::default().fg(Color::DarkGray)),
+        Paragraph::new(tr(
+            loc,
+            "变更均自动备份；dshm 内置安全模式使用隔离 DSH_HOME，不受整合/拆回影响。",
+            "變更均自動備份；dshm 內建安全模式使用隔離 DSH_HOME，不受整合/拆回影響。",
+            "Automatic backups are created; dshm safe mode uses an isolated DSH_HOME and is unaffected.",
+        ))
+        .style(Style::default().fg(Color::DarkGray)),
         rows[2],
     );
 
@@ -2133,13 +2777,20 @@ fn draw_version_list(
     q: &mut crate::app::QueryState,
     kind: QueryKind,
     focused: bool,
+    locale: Locale,
     area: Rect,
     hit_map: &mut HitMap,
 ) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(focused))
-        .title(format!(" 已发布版本 · {} ", q.version_status));
+        .title(trf!(
+            locale,
+            " 已发布版本 · {} ",
+            " 已發佈版本 · {} ",
+            " Published Versions · {} ",
+            q.version_status
+        ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -2151,12 +2802,23 @@ fn draw_version_list(
     hit_map.add_scroll(inner, scroll_target);
 
     if q.versions.is_empty() {
+        let is_err = matches!(q.compat, CompatView::Message { is_error: true, .. });
         let placeholder = if q.loading_list {
-            "正在从 npm 获取版本…"
-        } else if q.version_status.contains("失败") {
-            "获取失败，按 [f] 重试"
+            tr(
+                locale,
+                "正在从 npm 获取版本…",
+                "正在從 npm 取得版本…",
+                "Fetching versions from npm…",
+            )
+        } else if is_err {
+            tr(
+                locale,
+                "获取失败，按 [f] 重试",
+                "取得失敗，按 [f] 重試",
+                "Fetch failed; press [f] to retry",
+            )
         } else {
-            "尚未获取版本"
+            tr(locale, "尚未获取版本", "尚未取得版本", "No versions fetched yet")
         };
         frame.render_widget(
             Paragraph::new(placeholder).style(Style::default().fg(Color::DarkGray)),
@@ -2169,7 +2831,7 @@ fn draw_version_list(
     let items: Vec<ListItem> = q
         .versions
         .iter()
-        .map(|v| ListItem::new(q.format_version_label(v)))
+        .map(|v| ListItem::new(q.format_version_label_for(v, locale)))
         .collect();
     q.list_state.select(Some(q.selected_idx));
     let list = List::new(items)
@@ -2201,11 +2863,17 @@ fn draw_compat_panel(
     area: Rect,
     hit_map: &mut HitMap,
 ) {
+    let loc = app.locale;
     let (lines, interactive_rows) = build_compat_lines(app, kind);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(focus_border(focused))
-        .title(" 兼容声明 ([Space] 或点击 ▶/▼ 展开/折叠) ");
+        .title(tr(
+            loc,
+            " 兼容声明 ([Space] 或点击 ▶/▼ 展开/折叠) ",
+            " 相容聲明 ([Space] 或點擊 ▶/▼ 展開/收合) ",
+            " Compatibility ([Space] or click ▶/▼ to toggle) ",
+        ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -2250,15 +2918,19 @@ fn draw_compat_panel(
 }
 
 fn draw_logs(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap) {
+    let loc = app.locale;
     let raw = app
         .state
         .as_ref()
         .map(|s| s.log_tail.as_str())
         .filter(|t| !t.trim().is_empty())
-        .unwrap_or("暂无管理操作。");
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(" 操作日志 (↑↓/j/k/滚轮 滚动 · g/G 顶部/尾部) ");
+        .unwrap_or_else(|| tr(loc, "暂无管理操作。", "暫無管理操作。", "No management logs yet."));
+    let block = Block::default().borders(Borders::ALL).title(tr(
+        loc,
+        " 操作日志 (↑↓/j/k/滚轮 滚动 · g/G 顶部/尾部) ",
+        " 操作日誌 (↑↓/j/k/滾輪 捲動 · g/G 頂部/尾部) ",
+        " Operation Logs (↑↓/j/k/wheel scroll · g/G top/bottom) ",
+    ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     hit_map.add_scroll(inner, ScrollTarget::Logs);
@@ -2286,9 +2958,11 @@ fn draw_logs(frame: &mut Frame, app: &mut App, area: Rect, hit_map: &mut HitMap)
 }
 
 /// 居中模态遮罩：Clear 覆盖背景，仅模态按钮可点击（app 层同时做遮罩门禁）。
+#[allow(clippy::too_many_arguments)]
 fn draw_modal(
     frame: &mut Frame,
     area: Rect,
+    locale: Locale,
     title: &str,
     body: Vec<Line<'static>>,
     confirm_label: &str,
@@ -2329,7 +3003,7 @@ fn draw_modal(
             ),
             ("    ".into(), Style::default(), None),
             (
-                "[n / Esc] 取消".into(),
+                tr(locale, "[n / Esc] 取消", "[n / Esc] 取消", "[n / Esc] Cancel").into(),
                 Style::default().fg(Color::Gray),
                 Some(ClickAction::CancelModal),
             ),
@@ -2339,28 +3013,69 @@ fn draw_modal(
 }
 
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
+    let loc = app.locale;
     let text = match &app.input_mode {
-        InputMode::Editing(_) => {
-            "输入中：键入字符 / Backspace 删除 / Enter 或 Esc 完成编辑（可直接点击按钮提交）"
-        }
-        InputMode::ConfirmUninstallCore { .. } => {
-            "卸载确认：[y] 或点击确认卸载  [n / Esc] 或点击取消"
-        }
-        InputMode::ConfirmRemovePlugin { .. } => {
-            "移除确认：[y] 或点击确认移除  [n / Esc] 或点击取消"
-        }
-        InputMode::ConfirmUninstallTui { .. } => {
-            "卸载 dsh-tui 确认：[y] 或点击确认卸载  [n / Esc] 或点击取消"
-        }
-        InputMode::ConfirmShared { .. } => {
-            "共享配置确认：[y] 或点击确认执行  [n / Esc] 或点击取消（自动备份，安全模式不受影响）"
-        }
+        InputMode::Editing(_) => tr(
+            loc,
+            "输入中：键入字符 / Backspace 删除 / Enter 或 Esc 完成编辑（可直接点击按钮提交）",
+            "輸入中：鍵入字元 / Backspace 刪除 / Enter 或 Esc 完成編輯（可直接點擊按鈕送出）",
+            "Editing: type chars / Backspace delete / Enter or Esc finish (or click a button directly)",
+        ),
+        InputMode::ConfirmUninstallCore { .. } => tr(
+            loc,
+            "卸载确认：[y] 或点击确认卸载  [n / Esc] 或点击取消",
+            "解除安裝確認：[y] 或點擊確認解除安裝  [n / Esc] 或點擊取消",
+            "Confirm uninstall: [y] or click Confirm  [n / Esc] or click Cancel",
+        ),
+        InputMode::ConfirmRemovePlugin { .. } => tr(
+            loc,
+            "移除确认：[y] 或点击确认移除  [n / Esc] 或点击取消",
+            "移除確認：[y] 或點擊確認移除  [n / Esc] 或點擊取消",
+            "Confirm removal: [y] or click Confirm  [n / Esc] or click Cancel",
+        ),
+        InputMode::ConfirmUninstallTui { .. } => tr(
+            loc,
+            "卸载 dsh-tui 确认：[y] 或点击确认卸载  [n / Esc] 或点击取消",
+            "解除安裝 dsh-tui 確認：[y] 或點擊確認解除安裝  [n / Esc] 或點擊取消",
+            "Confirm dsh-tui uninstall: [y] or click Confirm  [n / Esc] or click Cancel",
+        ),
+        InputMode::ConfirmShared { .. } => tr(
+            loc,
+            "共享配置确认：[y] 或点击确认执行  [n / Esc] 或点击取消（自动备份，安全模式不受影响）",
+            "共用設定確認：[y] 或點擊確認執行  [n / Esc] 或點擊取消（自動備份，安全模式不受影響）",
+            "Confirm shared config: [y] or click Confirm  [n / Esc] or click Cancel (auto-backed up; safe mode unaffected)",
+        ),
         InputMode::Normal => match app.tab {
-            Tab::Launch => "[1-5] 页签  [o] 普通 Web  [x] 停后端  [s] 安全 Web  [k] 停安全  [m] 打开方式  [t] dsh-tui  [u] TUI 安全  [D] 诊断  [j] TUI 管理  [R] 刷新  [q] 退出",
-            Tab::Kernel => "[1-5] 页签  [Tab] 切焦点  [↑↓/滚轮] 选择  [e] 输版本  [f] 获取版本  [v] 查声明  [i] 安装  [d] 卸载  [q] 退出",
-            Tab::Tui => "[1-5] 页签  [Tab] 切焦点  [↑↓] 选择  [Enter] 切换  [d] 卸载  [a/A] 对齐  [D] 诊断  [e] 版本  [f] 获取  [v] 声明  [i] 安装  [q] 退出",
-            Tab::Plugins => "[1-5] 页签  [Tab] 切焦点  [p] 切环境  [W/T] 整合  [M] 合并漂移  [U] 拆回  [n] 包名  [e] 版本  [f] 获取  [i] 安装  [t] 启停  [r] 移除  [S] 同步  [q] 退出",
-            Tab::Logs => "[1-5] 页签  [↑↓/j/k/滚轮] 滚动  [PgUp/PgDn] 翻页  [g/G] 顶部/尾部  [R] 刷新  [q] 退出",
+            Tab::Launch => tr(
+                loc,
+                "[1-5] 页签  [o] 普通 Web  [x] 停后端  [s] 安全 Web  [k] 停安全  [m] 打开方式  [t] dsh-tui  [u] TUI 安全  [D] 诊断  [j] TUI 管理  [L] 语言  [R] 刷新  [q] 退出",
+                "[1-5] 分頁  [o] 一般 Web  [x] 停後端  [s] 安全 Web  [k] 停安全  [m] 開啟方式  [t] dsh-tui  [u] TUI 安全  [D] 診斷  [j] TUI 管理  [L] 語言  [R] 重整  [q] 結束",
+                "[1-5] Tabs  [o] Normal Web  [x] Stop  [s] Safe Web  [k] Stop Safe  [m] Mode  [t] dsh-tui  [u] Safe TUI  [D] Doctor  [j] TUI  [L] Lang  [R] Refresh  [q] Quit",
+            ),
+            Tab::Kernel => tr(
+                loc,
+                "[1-5] 页签  [Tab] 切焦点  [↑↓/滚轮] 选择  [e] 输版本  [f] 获取版本  [v] 查声明  [i] 安装  [d] 卸载  [L] 语言  [q] 退出",
+                "[1-5] 分頁  [Tab] 切焦點  [↑↓/滾輪] 選擇  [e] 輸版本  [f] 取得版本  [v] 查聲明  [i] 安裝  [d] 解除安裝  [L] 語言  [q] 結束",
+                "[1-5] Tabs  [Tab] Focus  [↑↓/wheel] Select  [e] Version  [f] Fetch  [v] Compat  [i] Install  [d] Uninstall  [L] Lang  [q] Quit",
+            ),
+            Tab::Tui => tr(
+                loc,
+                "[1-5] 页签  [Tab] 切焦点  [↑↓] 选择  [Enter] 切换  [d] 卸载  [a/A] 对齐  [D] 诊断  [e] 版本  [f] 获取  [v] 声明  [i] 安装  [L] 语言  [q] 退出",
+                "[1-5] 分頁  [Tab] 切焦點  [↑↓] 選擇  [Enter] 切換  [d] 解除安裝  [a/A] 對齊  [D] 診斷  [e] 版本  [f] 取得  [v] 聲明  [i] 安裝  [L] 語言  [q] 結束",
+                "[1-5] Tabs  [Tab] Focus  [↑↓] Select  [Enter] Switch  [d] Uninstall  [a/A] Align  [D] Doctor  [e] Ver  [f] Fetch  [v] Compat  [i] Install  [L] Lang  [q] Quit",
+            ),
+            Tab::Plugins => tr(
+                loc,
+                "[1-5] 页签  [Tab] 切焦点  [p] 切环境  [W/T] 整合  [M] 合并漂移  [U] 拆回  [n] 包名  [e] 版本  [f] 获取  [i] 安装  [t] 启停  [r] 移除  [S] 同步  [L] 语言  [q] 退出",
+                "[1-5] 分頁  [Tab] 切焦點  [p] 切環境  [W/T] 整合  [M] 合併漂移  [U] 拆回  [n] 套件名  [e] 版本  [f] 取得  [i] 安裝  [t] 啟停  [r] 移除  [S] 同步  [L] 語言  [q] 結束",
+                "[1-5] Tabs  [Tab] Focus  [p] Profile  [W/T] Unify  [M] Merge  [U] Split  [n] Pkg  [e] Ver  [f] Fetch  [i] Install  [t] Toggle  [r] Remove  [S] Sync  [L] Lang  [q] Quit",
+            ),
+            Tab::Logs => tr(
+                loc,
+                "[1-5] 页签  [↑↓/j/k/滚轮] 滚动  [PgUp/PgDn] 翻页  [g/G] 顶部/尾部  [L] 语言  [R] 刷新  [q] 退出",
+                "[1-5] 分頁  [↑↓/j/k/滾輪] 捲動  [PgUp/PgDn] 翻頁  [g/G] 頂部/尾部  [L] 語言  [R] 重整  [q] 結束",
+                "[1-5] Tabs  [↑↓/j/k/wheel] Scroll  [PgUp/PgDn] Page  [g/G] Top/Bottom  [L] Lang  [R] Refresh  [q] Quit",
+            ),
         },
     };
     let p = Paragraph::new(text)

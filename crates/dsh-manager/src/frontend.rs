@@ -13,6 +13,8 @@ use crate::webview::{
     is_wsl_environment, ProcessWebViewController, WebViewController, WebViewMode,
 };
 use dsh_core::dsh_tui::TuiLaunchPlan;
+use dsh_core::i18n::{current_locale, t, tr, Locale};
+use dsh_core::tf;
 use dsh_core::validation::{redact, validate_backend_url};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -34,18 +36,24 @@ impl OpenMode {
             "browser" => Ok(Self::Browser),
             "webview" => Ok(Self::WebView),
             "auto" => Ok(Self::Auto),
-            other => Err(format!(
-                "无效的 --open-mode：{other}（可选 browser|webview|auto）。"
+            other => Err(tf!(
+                "无效的 --open-mode：{other}（可选 browser|webview|auto）。",
+                "無效的 --open-mode：{other}（可選 browser|webview|auto）。",
+                "Invalid --open-mode: {other} (expected browser|webview|auto)."
             )),
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label_for(self, locale: Locale) -> &'static str {
         match self {
-            Self::Browser => "浏览器",
-            Self::WebView => "WebView 窗口",
-            Self::Auto => "自动",
+            Self::Browser => tr(locale, "浏览器", "瀏覽器", "Browser"),
+            Self::WebView => tr(locale, "WebView 窗口", "WebView 視窗", "WebView"),
+            Self::Auto => tr(locale, "自动", "自動", "Auto"),
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        self.label_for(current_locale())
     }
 
     /// [m] 循环切换：browser → webview → auto → browser。
@@ -83,8 +91,13 @@ pub fn detect_platform() -> BrowserPlatform {
 pub fn browser_url_for_mode(url: &Url, mode: WebViewMode) -> Result<Url, String> {
     let mut out = url.clone();
     if mode == WebViewMode::Safe && out.host_str() == Some("127.0.0.1") {
-        out.set_host(Some("localhost"))
-            .map_err(|e| format!("无法改写安全模式地址：{e}"))?;
+        out.set_host(Some("localhost")).map_err(|e| {
+            tf!(
+                "无法改写安全模式地址：{e}",
+                "無法改寫安全模式位址：{e}",
+                "Failed to rewrite safe-mode URL host: {e}"
+            )
+        })?;
     }
     Ok(out)
 }
@@ -184,9 +197,13 @@ impl BrowserLauncher {
         }
         // 浏览器进程脱离 dshm 会话存活；不跟踪其退出，但后台回收子进程，
         // 避免反复打开时在 dshm 存活期间累积僵尸进程。
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("无法调用浏览器打开命令 {exe}：{e}"))?;
+        let mut child = cmd.spawn().map_err(|e| {
+            tf!(
+                "无法调用浏览器打开命令 {exe}：{e}",
+                "無法呼叫瀏覽器開啟命令 {exe}：{e}",
+                "Failed to launch browser opener {exe}: {e}"
+            )
+        })?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });
@@ -235,8 +252,10 @@ impl FrontendController {
         };
         if use_webview {
             self.webview.open(mode, url, version, port)?;
-            Ok(format!(
+            Ok(tf!(
                 "已在 WebView 窗口打开{} · {}（{}）。",
+                "已在 WebView 視窗開啟{} · {}（{}）。",
+                "Opened {} in WebView window · {} ({}).",
                 mode_label(mode),
                 version,
                 redact(valid.as_str())
@@ -244,8 +263,10 @@ impl FrontendController {
         } else {
             let burl = browser_url_for_mode(&valid, mode)?;
             self.browser.open(&burl)?;
-            Ok(format!(
+            Ok(tf!(
                 "已在浏览器打开{} · {}（{}）。浏览器标签页不会随后端停止自动关闭。",
+                "已在瀏覽器開啟{} · {}（{}）。瀏覽器分頁不會隨後端停止而自動關閉。",
+                "Opened {} in browser · {} ({}). Browser tabs do not close automatically when the backend stops.",
                 mode_label(mode),
                 version,
                 redact(burl.as_str())
@@ -260,8 +281,8 @@ impl FrontendController {
 
 fn mode_label(mode: WebViewMode) -> &'static str {
     match mode {
-        WebViewMode::Normal => "普通模式",
-        WebViewMode::Safe => "安全模式",
+        WebViewMode::Normal => t("普通模式", "一般模式", "Normal mode"),
+        WebViewMode::Safe => t("安全模式", "安全模式", "Safe mode"),
     }
 }
 
@@ -297,12 +318,15 @@ pub fn spec_from_plan(plan: &TuiLaunchPlan) -> TuiLaunchSpec {
         cwd: PathBuf::from(&plan.cwd),
         safe: plan.safe,
         title: if plan.safe {
-            format!(
-                "dsh-tui 安全模式{}",
-                plan.version
-                    .as_ref()
-                    .map(|v| format!(" · {v}"))
-                    .unwrap_or_default()
+            let ver_suffix = plan
+                .version
+                .as_ref()
+                .map(|v| format!(" · {v}"))
+                .unwrap_or_default();
+            tf!(
+                "dsh-tui 安全模式{ver_suffix}",
+                "dsh-tui 安全模式{ver_suffix}",
+                "dsh-tui Safe Mode{ver_suffix}"
             )
         } else {
             format!(
@@ -346,7 +370,13 @@ pub fn run_tui_foreground(
     suspend: impl FnOnce() -> io::Result<()>,
     resume: impl FnOnce() -> io::Result<()>,
 ) -> Result<Option<i32>, String> {
-    suspend().map_err(|e| format!("恢复终端失败，无法交接给 dsh-tui：{e}"))?;
+    suspend().map_err(|e| {
+        tf!(
+            "恢复终端失败，无法交接给 dsh-tui：{e}",
+            "還原終端失敗，無法交接給 dsh-tui：{e}",
+            "Failed to restore terminal for dsh-tui handoff: {e}"
+        )
+    })?;
     let mut guard = ResumeGuard { resume: Some(resume) };
     let mut cmd = Command::new(&spec.exe);
     cmd.args(&spec.args)
@@ -356,15 +386,28 @@ pub fn run_tui_foreground(
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("无法启动 {}：{e}", spec.exe.display()))?;
-    let status = child
-        .wait()
-        .map_err(|e| format!("等待 dsh-tui 退出失败：{e}"))?;
-    guard
-        .fire()
-        .map_err(|e| format!("dsh-tui 已退出，但重新进入终端状态失败：{e}"))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        tf!(
+            "无法启动 {}：{e}",
+            "無法啟動 {}：{e}",
+            "Failed to start {}: {e}",
+            spec.exe.display()
+        )
+    })?;
+    let status = child.wait().map_err(|e| {
+        tf!(
+            "等待 dsh-tui 退出失败：{e}",
+            "等待 dsh-tui 結束失敗：{e}",
+            "Failed while waiting for dsh-tui to exit: {e}"
+        )
+    })?;
+    guard.fire().map_err(|e| {
+        tf!(
+            "dsh-tui 已退出，但重新进入终端状态失败：{e}",
+            "dsh-tui 已結束，但重新進入終端狀態失敗：{e}",
+            "dsh-tui exited, but re-entering manager terminal mode failed: {e}"
+        )
+    })?;
     Ok(status.code())
 }
 

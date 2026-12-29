@@ -5,6 +5,8 @@
 //! 循环（main.rs）执行 TTY 前台交接，退出后经 `WorkEvent::TuiExited` 回流。
 
 use crate::frontend::OpenMode;
+use dsh_core::i18n::{current_locale, tr, Locale};
+use dsh_core::trf;
 use dsh_core::validation::CORE;
 use dsh_core::{
     Inventory, ProfileConfigPriority, RangeStatus, Request, Response, SharedConfigStatus,
@@ -27,25 +29,33 @@ pub enum Tab {
 impl Tab {
     pub const ALL: [Tab; 5] = [Tab::Launch, Tab::Kernel, Tab::Tui, Tab::Plugins, Tab::Logs];
 
-    pub fn title(self) -> &'static str {
+    pub fn title_for(self, locale: Locale) -> &'static str {
         match self {
-            Tab::Launch => "1 启动与前端",
-            Tab::Kernel => "2 内核版本",
+            Tab::Launch => tr(locale, "1 启动与前端", "1 啟動與前端", "1 Launch"),
+            Tab::Kernel => tr(locale, "2 内核版本", "2 核心版本", "2 Kernel"),
             Tab::Tui => "3 dsh-tui",
-            Tab::Plugins => "4 插件与配置",
-            Tab::Logs => "5 操作日志",
+            Tab::Plugins => tr(locale, "4 插件与配置", "4 外掛與設定", "4 Plugins & Config"),
+            Tab::Logs => tr(locale, "5 操作日志", "5 操作日誌", "5 Logs"),
         }
     }
 
+    pub fn title(self) -> &'static str {
+        self.title_for(current_locale())
+    }
+
     /// 窄终端（<100 列）使用的紧凑页签名。
-    pub fn short_title(self) -> &'static str {
+    pub fn short_title_for(self, locale: Locale) -> &'static str {
         match self {
-            Tab::Launch => "1 启动",
-            Tab::Kernel => "2 内核",
+            Tab::Launch => tr(locale, "1 启动", "1 啟動", "1 Run"),
+            Tab::Kernel => tr(locale, "2 内核", "2 核心", "2 Core"),
             Tab::Tui => "3 TUI",
-            Tab::Plugins => "4 插件",
-            Tab::Logs => "5 日志",
+            Tab::Plugins => tr(locale, "4 插件", "4 外掛", "4 Plug"),
+            Tab::Logs => tr(locale, "5 日志", "5 日誌", "5 Log"),
         }
+    }
+
+    pub fn short_title(self) -> &'static str {
+        self.short_title_for(current_locale())
     }
 }
 
@@ -103,31 +113,68 @@ pub enum SharedAction {
 }
 
 impl SharedAction {
-    pub fn title(self) -> String {
+    pub fn title_for(self, locale: Locale) -> String {
         match self {
-            Self::Unify(ProfileConfigPriority::WebFirst) => "整合为共享配置（Web 优先）".into(),
-            Self::Unify(ProfileConfigPriority::TuiFirst) => "整合为共享配置（TUI 优先）".into(),
-            Self::MergeDrift => "合并漂移项".into(),
-            Self::Split => "拆回独立配置".into(),
+            Self::Unify(ProfileConfigPriority::WebFirst) => tr(
+                locale,
+                "整合为共享配置（Web 优先）",
+                "整合為共用設定（Web 優先）",
+                "Unify Shared Config (Web first)",
+            )
+            .into(),
+            Self::Unify(ProfileConfigPriority::TuiFirst) => tr(
+                locale,
+                "整合为共享配置（TUI 优先）",
+                "整合為共用設定（TUI 優先）",
+                "Unify Shared Config (TUI first)",
+            )
+            .into(),
+            Self::MergeDrift => tr(locale, "合并漂移项", "合併漂移項", "Merge Drift").into(),
+            Self::Split => tr(locale, "拆回独立配置", "拆回獨立設定", "Split Configs").into(),
+        }
+    }
+
+    pub fn title(self) -> String {
+        self.title_for(current_locale())
+    }
+
+    pub fn detail_for(self, locale: Locale) -> String {
+        match self {
+            Self::Unify(p) => {
+                let prio = match p {
+                    ProfileConfigPriority::WebFirst => {
+                        tr(locale, "Web 优先", "Web 優先", "Web-first")
+                    }
+                    ProfileConfigPriority::TuiFirst => {
+                        tr(locale, "TUI 优先", "TUI 優先", "TUI-first")
+                    }
+                };
+                trf!(
+                    locale,
+                    "将合并 web 与 dsh-tui 的 cordis.patch.yml 到 $DSH_HOME/cordis.patch.yml，冲突按{prio}解决，两侧 profile 补丁置为占位空数组。普通后端会先停止。",
+                    "將合併 web 與 dsh-tui 的 cordis.patch.yml 至 $DSH_HOME/cordis.patch.yml，衝突依{prio}解決，兩側 profile 修補檔置為空陣列佔位。一般後端會先停止。",
+                    "Merges web and dsh-tui cordis.patch.yml into $DSH_HOME/cordis.patch.yml ({prio} on conflicts) and resets both profile patches to []. Normal backend will be stopped first."
+                )
+            }
+            Self::MergeDrift => tr(
+                locale,
+                "按上次整合的优先侧重新合并两侧与共享正本，消除漂移。普通后端会先停止。",
+                "依上次整合的優先側重新合併兩側與共用正本，消除漂移。一般後端會先停止。",
+                "Re-merges both profile patches with the shared config using the last priority to resolve drift. Normal backend will be stopped first.",
+            )
+            .into(),
+            Self::Split => tr(
+                locale,
+                "共享内容将回写到 web 与 dsh-tui 两个 profile 的 cordis.patch.yml，并移除共享正本。",
+                "共用內容將寫回 web 與 dsh-tui 兩個 profile 的 cordis.patch.yml，並移除共用正本。",
+                "Writes shared entries back to both web and dsh-tui cordis.patch.yml files and removes the shared master file.",
+            )
+            .into(),
         }
     }
 
     pub fn detail(self) -> String {
-        match self {
-            Self::Unify(p) => format!(
-                "将合并 web 与 dsh-tui 的 cordis.patch.yml 到 $DSH_HOME/cordis.patch.yml，冲突按{}解决，两侧 profile 补丁置为占位空数组。普通后端会先停止。",
-                match p {
-                    ProfileConfigPriority::WebFirst => "Web 优先",
-                    ProfileConfigPriority::TuiFirst => "TUI 优先",
-                }
-            ),
-            Self::MergeDrift => {
-                "按上次整合的优先侧重新合并两侧与共享正本，消除漂移。普通后端会先停止。".into()
-            }
-            Self::Split => {
-                "共享内容将回写到 web 与 dsh-tui 两个 profile 的 cordis.patch.yml，并移除共享正本。".into()
-            }
-        }
+        self.detail_for(current_locale())
     }
 }
 
@@ -184,6 +231,7 @@ pub enum DoctorView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClickAction {
     SwitchTab(Tab),
+    CycleLocale,
     Refresh,
     Quit,
     OpenNormal,
@@ -316,7 +364,7 @@ pub struct QueryState {
 }
 
 impl QueryState {
-    fn new() -> Self {
+    fn new(locale: Locale) -> Self {
         Self {
             list_gen: 0,
             detail_gen: 0,
@@ -325,12 +373,24 @@ impl QueryState {
             package: String::new(),
             versions: Vec::new(),
             tags: BTreeMap::new(),
-            version_status: "按 f 获取可用版本".into(),
+            version_status: tr(
+                locale,
+                "按 f 获取可用版本",
+                "按 f 取得可用版本",
+                "Press f to fetch versions",
+            )
+            .into(),
             selected_idx: 0,
             list_state: ListState::default(),
             version_input: String::new(),
             compat: CompatView::Message {
-                text: "尚未选择要查看的版本。".into(),
+                text: tr(
+                    locale,
+                    "尚未选择要查看的版本。",
+                    "尚未選擇要檢視的版本。",
+                    "No version selected yet.",
+                )
+                .into(),
                 is_error: false,
             },
             expanded_plugins: HashSet::new(),
@@ -341,7 +401,7 @@ impl QueryState {
         }
     }
 
-    pub fn format_version_label(&self, version: &str) -> String {
+    pub fn format_version_label_for(&self, version: &str, locale: Locale) -> String {
         let mut tags: Vec<&str> = self
             .tags
             .iter()
@@ -354,9 +414,13 @@ impl QueryState {
             out.push_str(&tags.join(" / "));
         }
         if version.contains('-') {
-            out.push_str(" · 预发布");
+            out.push_str(tr(locale, " · 预发布", " · 預發行", " · prerelease"));
         }
         out
+    }
+
+    pub fn format_version_label(&self, version: &str) -> String {
+        self.format_version_label_for(version, current_locale())
     }
 }
 
@@ -402,6 +466,7 @@ pub enum WorkEvent {
 }
 
 pub struct App {
+    pub locale: Locale,
     pub tab: Tab,
     pub input_mode: InputMode,
     pub should_quit: bool,
@@ -446,14 +511,25 @@ pub struct App {
 
 impl App {
     pub fn new(startup_mode: Option<String>) -> Self {
+        Self::new_with_locale(startup_mode, current_locale())
+    }
+
+    pub fn new_with_locale(startup_mode: Option<String>, locale: Locale) -> Self {
         Self {
+            locale,
             tab: Tab::Launch,
             input_mode: InputMode::Normal,
             should_quit: false,
             state: None,
             busy: false,
             refresh_in_flight: false,
-            notice: "正在读取本机安装信息…".into(),
+            notice: tr(
+                locale,
+                "正在读取本机安装信息…",
+                "正在讀取本機安裝資訊…",
+                "Loading local installation status…",
+            )
+            .into(),
             notice_kind: NoticeKind::Info,
             startup_mode,
             startup_dispatched: false,
@@ -466,7 +542,7 @@ impl App {
             tui_focus: TuiFocus::Managed,
             managed_index: 0,
             managed_list_state: ListState::default(),
-            tui_query: QueryState::new(),
+            tui_query: QueryState::new(locale),
             doctor: DoctorView::Idle,
             doctor_gen: 0,
             doctor_show: false,
@@ -482,12 +558,70 @@ impl App {
             plugin_list_state: ListState::default(),
             expanded_installed_plugins: HashSet::new(),
             plugin_name_input: String::new(),
-            core_query: QueryState::new(),
-            plugin_query: QueryState::new(),
+            core_query: QueryState::new(locale),
+            plugin_query: QueryState::new(locale),
             log_scroll: 0,
             log_max_scroll: 0,
             log_follow_tail: true,
         }
+    }
+
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.locale = locale;
+        for kind in [QueryKind::Core, QueryKind::Plugin, QueryKind::Tui] {
+            let q = self.query_mut(kind);
+            if !q.loading_list {
+                if q.versions.is_empty() {
+                    if !matches!(q.compat, CompatView::Message { is_error: true, .. }) {
+                        q.version_status = tr(
+                            locale,
+                            "按 f 获取可用版本",
+                            "按 f 取得可用版本",
+                            "Press f to fetch versions",
+                        )
+                        .into();
+                    }
+                } else {
+                    let count = q.versions.len();
+                    q.version_status = trf!(
+                        locale,
+                        "共 {count} 个版本，按版本号从新到旧",
+                        "共 {count} 個版本，依版本號由新到舊",
+                        "{count} version(s), newest first"
+                    );
+                }
+            }
+            if matches!(q.compat, CompatView::Message { is_error: false, .. })
+                && q.versions.is_empty()
+                && !q.loading_detail
+            {
+                q.compat = CompatView::Message {
+                    text: tr(
+                        locale,
+                        "尚未选择要查看的版本。",
+                        "尚未選擇要檢視的版本。",
+                        "No version selected yet.",
+                    )
+                    .into(),
+                    is_error: false,
+                };
+            }
+        }
+    }
+
+    pub fn action_cycle_locale(&mut self) {
+        let next = self.locale.next();
+        self.set_locale(next);
+        let name = next.native_name();
+        self.set_notice(
+            trf!(
+                next,
+                "语言已切换为：{name}。",
+                "語言已切換為：{name}。",
+                "Language switched to: {name}."
+            ),
+            NoticeKind::Info,
+        );
     }
 
     pub fn set_notice(&mut self, text: impl Into<String>, kind: NoticeKind) {
@@ -527,6 +661,7 @@ impl App {
     }
 
     pub fn reset_versions(&mut self, kind: QueryKind) {
+        let loc = self.locale;
         let q = self.query_mut(kind);
         q.list_gen += 1;
         q.package.clear();
@@ -535,8 +670,22 @@ impl App {
         q.tags.clear();
         q.selected_idx = 0;
         q.list_state.select(None);
-        q.version_status = "按 f 获取可用版本".into();
-        self.reset_details(kind, "尚未选择要查看的版本。");
+        q.version_status = tr(
+            loc,
+            "按 f 获取可用版本",
+            "按 f 取得可用版本",
+            "Press f to fetch versions",
+        )
+        .into();
+        self.reset_details(
+            kind,
+            tr(
+                loc,
+                "尚未选择要查看的版本。",
+                "尚未選擇要檢視的版本。",
+                "No version selected yet.",
+            ),
+        );
     }
 
     pub fn request_initial_refresh(&mut self) -> Vec<PendingWork> {
@@ -546,11 +695,20 @@ impl App {
     /// 一次刷新同时覆盖内核清单、dsh-tui 清单与共享配置状态。
     pub fn request_refresh(&mut self, silent: bool) -> Vec<PendingWork> {
         let mut work = Vec::new();
+        let loc = self.locale;
         if !self.refresh_in_flight {
             self.refresh_in_flight = true;
             if !silent {
                 for kind in [QueryKind::Core, QueryKind::Plugin, QueryKind::Tui] {
-                    self.reset_details(kind, "状态已刷新，请重新查看兼容声明。");
+                    self.reset_details(
+                        kind,
+                        tr(
+                            loc,
+                            "状态已刷新，请重新查看兼容声明。",
+                            "狀態已重新整理，請重新檢視相容聲明。",
+                            "Status refreshed; load compatibility details again.",
+                        ),
+                    );
                 }
             }
             work.push(PendingWork {
@@ -669,6 +827,7 @@ impl App {
         if self.busy {
             return None;
         }
+        let loc = self.locale;
         self.busy = true;
         self.input_mode = InputMode::Normal;
         self.set_notice(message, NoticeKind::Busy);
@@ -676,7 +835,15 @@ impl App {
             let q = self.query_mut(kind);
             q.list_gen += 1;
             q.loading_list = false;
-            self.reset_details(kind, "安装状态可能变化，请重新查看兼容声明。");
+            self.reset_details(
+                kind,
+                tr(
+                    loc,
+                    "安装状态可能变化，请重新查看兼容声明。",
+                    "安裝狀態可能已變更，請重新檢視相容聲明。",
+                    "Installation state may have changed; reload compatibility details.",
+                ),
+            );
         }
         Some(PendingWork {
             kind: WorkKind::Mutation(request.clone()),
@@ -696,13 +863,14 @@ impl App {
         if self.busy || self.query(kind).loading_list {
             return None;
         }
+        let loc = self.locale;
         let name = self.query_package(kind);
         self.reset_versions(kind);
         let q = self.query_mut(kind);
         q.list_gen += 1;
         let gen = q.list_gen;
         q.loading_list = true;
-        q.version_status = "查询中…".into();
+        q.version_status = tr(loc, "查询中…", "查詢中…", "Fetching…").into();
         Some(PendingWork {
             kind: WorkKind::FetchVersions {
                 kind,
@@ -717,6 +885,7 @@ impl App {
         if self.busy {
             return None;
         }
+        let loc = self.locale;
         let q_ro = self.query(kind);
         if q_ro.loading_list || q_ro.loading_detail {
             return None;
@@ -732,7 +901,12 @@ impl App {
         q.compat_max_scroll = 0;
         q.expanded_plugins.clear();
         q.show_other_peers = false;
-        q.compat = CompatView::Loading(format!("正在读取 {name} @ {version} 的兼容声明…"));
+        q.compat = CompatView::Loading(trf!(
+            loc,
+            "正在读取 {name} @ {version} 的兼容声明…",
+            "正在讀取 {name} @ {version} 的相容聲明…",
+            "Loading compatibility metadata for {name} @ {version}…"
+        ));
         if kind == QueryKind::Tui {
             self.doctor_show = false;
         }
@@ -822,13 +996,19 @@ impl App {
         }
 
         let has_core = inv.core.is_some();
+        let loc = self.locale;
         self.state = Some(inv);
         if first_load && !self.busy {
             self.set_notice(
                 if has_core {
-                    "管理器已就绪。"
+                    tr(loc, "管理器已就绪。", "管理器已就緒。", "Manager ready.")
                 } else {
-                    "管理器已就绪；安装内核后即可启动。"
+                    tr(
+                        loc,
+                        "管理器已就绪；安装内核后即可启动。",
+                        "管理器已就緒；安裝核心後即可啟動。",
+                        "Manager ready; install a kernel to launch.",
+                    )
                 },
                 NoticeKind::Info,
             );
@@ -854,16 +1034,38 @@ impl App {
         let Some(mode) = self.startup_mode.clone() else {
             return follow_up;
         };
+        let loc = self.locale;
         let work = match mode.as_str() {
-            "normal" => self.start_mutation(Request::OpenNormal, "正在打开 普通模式…"),
-            "safe" => self.start_mutation(Request::OpenSafe, "正在打开 安全模式…"),
+            "normal" => self.start_mutation(
+                Request::OpenNormal,
+                tr(
+                    loc,
+                    "正在打开 普通模式…",
+                    "正在開啟 一般模式…",
+                    "Opening normal mode…",
+                ),
+            ),
+            "safe" => self.start_mutation(
+                Request::OpenSafe,
+                tr(loc, "正在打开 安全模式…", "正在開啟 安全模式…", "Opening safe mode…"),
+            ),
             "tui" => self.start_mutation(
                 Request::PrepareTuiLaunch { safe: false },
-                "正在交接终端给 dsh-tui（前台运行）…",
+                tr(
+                    loc,
+                    "正在交接终端给 dsh-tui（前台运行）…",
+                    "正在交接終端給 dsh-tui（前景執行）…",
+                    "Handing off terminal to dsh-tui (foreground)…",
+                ),
             ),
             "safe-tui" => self.start_mutation(
                 Request::PrepareTuiLaunch { safe: true },
-                "正在交接终端给 dsh-tui 安全模式…",
+                tr(
+                    loc,
+                    "正在交接终端给 dsh-tui 安全模式…",
+                    "正在交接終端給 dsh-tui 安全模式…",
+                    "Handing off terminal to dsh-tui safe mode…",
+                ),
             ),
             _ => None,
         };
@@ -875,25 +1077,51 @@ impl App {
 
     pub fn handle_work_event(&mut self, event: WorkEvent) -> Vec<PendingWork> {
         let mut follow_up = Vec::new();
+        let loc = self.locale;
         match event {
             WorkEvent::WebViewError(err) => {
                 self.set_notice(err, NoticeKind::Error);
             }
             WorkEvent::TuiExited { safe, code, error } => {
                 self.busy = false;
-                let label = if safe { "dsh-tui 安全模式" } else { "dsh-tui" };
+                let label = if safe {
+                    tr(loc, "dsh-tui 安全模式", "dsh-tui 安全模式", "dsh-tui safe mode")
+                } else {
+                    "dsh-tui"
+                };
                 match error {
                     Some(err) => self.set_notice(
-                        format!("{label} 交接失败：{err}"),
+                        trf!(
+                            loc,
+                            "{label} 交接失败：{err}",
+                            "{label} 交接失敗：{err}",
+                            "{label} handoff failed: {err}"
+                        ),
                         NoticeKind::Error,
                     ),
                     None => {
                         let exit = match code {
-                            Some(code) => format!("退出码 {code}"),
-                            None => "被信号终止".into(),
+                            Some(code) => trf!(
+                                loc,
+                                "退出码 {code}",
+                                "結束代碼 {code}",
+                                "exit code {code}"
+                            ),
+                            None => tr(
+                                loc,
+                                "被信号终止",
+                                "遭訊號終止",
+                                "terminated by signal",
+                            )
+                            .into(),
                         };
                         self.set_notice(
-                            format!("{label} 已退出（{exit}），终端已恢复。"),
+                            trf!(
+                                loc,
+                                "{label} 已退出（{exit}），终端已恢复。",
+                                "{label} 已結束（{exit}），終端已還原。",
+                                "{label} exited ({exit}); terminal restored."
+                            ),
                             if code == Some(0) {
                                 NoticeKind::Success
                             } else {
@@ -927,7 +1155,15 @@ impl App {
                         Ok(_) => {}
                         Err(err) => {
                             if !silent {
-                                self.set_notice(format!("读取 dsh-tui 状态失败：{err}"), NoticeKind::Error);
+                                self.set_notice(
+                                    trf!(
+                                        loc,
+                                        "读取 dsh-tui 状态失败：{err}",
+                                        "讀取 dsh-tui 狀態失敗：{err}",
+                                        "Failed to load dsh-tui status: {err}"
+                                    ),
+                                    NoticeKind::Error,
+                                );
                             }
                         }
                     }
@@ -938,7 +1174,15 @@ impl App {
                         Ok(Response::SharedConfig(report)) => self.shared = Some(report),
                         Ok(_) => {}
                         Err(err) => {
-                            self.set_notice(format!("读取共享配置状态失败：{err}"), NoticeKind::Error);
+                            self.set_notice(
+                                trf!(
+                                    loc,
+                                    "读取共享配置状态失败：{err}",
+                                    "讀取共用設定狀態失敗：{err}",
+                                    "Failed to load shared config status: {err}"
+                                ),
+                                NoticeKind::Error,
+                            );
                         }
                     }
                 }
@@ -946,14 +1190,28 @@ impl App {
                     self.busy = false;
                     match result {
                         Ok(Response::Message(m)) => self.set_notice(m.message, NoticeKind::Success),
-                        Ok(Response::Open(_)) => {
-                            self.set_notice("已打开 DeepSeek Harness。", NoticeKind::Success)
-                        }
+                        Ok(Response::Open(_)) => self.set_notice(
+                            tr(
+                                loc,
+                                "已打开 DeepSeek Harness。",
+                                "已開啟 DeepSeek Harness。",
+                                "Opened DeepSeek Harness.",
+                            ),
+                            NoticeKind::Success,
+                        ),
                         Ok(Response::TuiLaunch(_)) => self.set_notice(
-                            "终端已交接给 dsh-tui（前台运行），退出后自动返回管理界面。",
+                            tr(
+                                loc,
+                                "终端已交接给 dsh-tui（前台运行），退出后自动返回管理界面。",
+                                "終端已交接給 dsh-tui（前景執行），結束後自動返回管理介面。",
+                                "Terminal handed off to dsh-tui (foreground); returns to manager on exit.",
+                            ),
                             NoticeKind::Info,
                         ),
-                        Ok(_) => self.set_notice("操作完成。", NoticeKind::Success),
+                        Ok(_) => self.set_notice(
+                            tr(loc, "操作完成。", "操作完成。", "Done."),
+                            NoticeKind::Success,
+                        ),
                         Err(err) => self.set_notice(err, NoticeKind::Error),
                     }
                     follow_up.extend(self.request_refresh(true));
@@ -969,7 +1227,15 @@ impl App {
                             self.report_scroll = 0;
                         }
                         Ok(_) => {
-                            self.doctor = DoctorView::Error("诊断返回了意外结果。".into());
+                            self.doctor = DoctorView::Error(
+                                tr(
+                                    loc,
+                                    "诊断返回了意外结果。",
+                                    "診斷傳回了非預期結果。",
+                                    "Diagnostics returned an unexpected response.",
+                                )
+                                .into(),
+                            );
                         }
                         Err(err) => {
                             self.doctor = DoctorView::Error(err);
@@ -990,13 +1256,26 @@ impl App {
                             if versions.is_empty() {
                                 let q = self.query_mut(kind);
                                 q.loading_list = false;
-                                q.version_status = "获取失败，可重试".into();
+                                q.version_status =
+                                    tr(loc, "获取失败，可重试", "取得失敗，可重試", "Fetch failed; retry")
+                                        .into();
                                 q.compat = CompatView::Message {
-                                    text: "此包没有可用的已发布版本。".into(),
+                                    text: tr(
+                                        loc,
+                                        "此包没有可用的已发布版本。",
+                                        "此套件沒有可用的已發佈版本。",
+                                        "No published versions available for this package.",
+                                    )
+                                    .into(),
                                     is_error: true,
                                 };
                                 self.set_notice(
-                                    "获取版本失败：此包没有可用的已发布版本。",
+                                    tr(
+                                        loc,
+                                        "获取版本失败：此包没有可用的已发布版本。",
+                                        "取得版本失敗：此套件沒有可用的已發佈版本。",
+                                        "Failed to fetch versions: no published versions available.",
+                                    ),
                                     NoticeKind::Error,
                                 );
                                 return follow_up;
@@ -1040,11 +1319,21 @@ impl App {
                                 q.selected_idx = selected_idx;
                                 q.list_state.select(Some(selected_idx));
                                 q.version_input = chosen;
-                                q.version_status = format!("共 {count} 个版本，按版本号从新到旧");
+                                q.version_status = trf!(
+                                    loc,
+                                    "共 {count} 个版本，按版本号从新到旧",
+                                    "共 {count} 個版本，依版本號由新到舊",
+                                    "{count} version(s), newest first"
+                                );
                                 q.loading_list = false;
                             }
                             self.set_notice(
-                                format!("已获取 {package} 的 {count} 个版本，请在列表中选择。"),
+                                trf!(
+                                    loc,
+                                    "已获取 {package} 的 {count} 个版本，请在列表中选择。",
+                                    "已取得 {package} 的 {count} 個版本，請在清單中選擇。",
+                                    "Fetched {count} version(s) of {package}; select one from the list."
+                                ),
                                 NoticeKind::Success,
                             );
                             if let Some(work) = self.load_details(kind) {
@@ -1058,12 +1347,22 @@ impl App {
                         Err(err) => {
                             let q = self.query_mut(kind);
                             q.loading_list = false;
-                            q.version_status = "获取失败，可重试".into();
+                            q.version_status =
+                                tr(loc, "获取失败，可重试", "取得失敗，可重試", "Fetch failed; retry")
+                                    .into();
                             q.compat = CompatView::Message {
                                 text: err.clone(),
                                 is_error: true,
                             };
-                            self.set_notice(format!("获取版本失败：{err}"), NoticeKind::Error);
+                            self.set_notice(
+                                trf!(
+                                    loc,
+                                    "获取版本失败：{err}",
+                                    "取得版本失敗：{err}",
+                                    "Failed to fetch versions: {err}"
+                                ),
+                                NoticeKind::Error,
+                            );
                         }
                     }
                 }
@@ -1080,7 +1379,12 @@ impl App {
                         Ok(_) => {}
                         Err(err) => {
                             q.compat = CompatView::Message {
-                                text: format!("读取兼容声明失败：{err}"),
+                                text: trf!(
+                                    loc,
+                                    "读取兼容声明失败：{err}",
+                                    "讀取相容聲明失敗：{err}",
+                                    "Failed to load compatibility metadata: {err}"
+                                ),
                                 is_error: true,
                             };
                         }
@@ -1159,13 +1463,22 @@ impl App {
     }
 
     fn sync_typed_version(&mut self, kind: QueryKind) {
+        let loc = self.locale;
         let typed = self.query(kind).version_input.trim().to_string();
         if let Some(idx) = self.query(kind).versions.iter().position(|v| v == &typed) {
             let q = self.query_mut(kind);
             q.selected_idx = idx;
             q.list_state.select(Some(idx));
         }
-        self.reset_details(kind, "版本已变化，请查看此版本的兼容声明。");
+        self.reset_details(
+            kind,
+            tr(
+                loc,
+                "版本已变化，请查看此版本的兼容声明。",
+                "版本已變更，請檢視此版本的相容聲明。",
+                "Version changed; load compatibility details for this version.",
+            ),
+        );
     }
 
     pub fn switch_tab(&mut self, tab: Tab) {
@@ -1177,40 +1490,64 @@ impl App {
         if !self.can_open_normal() {
             return None;
         }
-        self.start_mutation(
-            Request::OpenNormal,
+        let msg = tr(
+            self.locale,
             "正在连接普通后端…管理页面会保持可用。",
-        )
+            "正在連線一般後端…管理介面會保持可用。",
+            "Connecting to normal backend… manager remains usable.",
+        );
+        self.start_mutation(Request::OpenNormal, msg)
     }
 
     pub fn action_open_safe(&mut self) -> Option<PendingWork> {
         if !self.can_open_safe() {
             return None;
         }
-        self.start_mutation(
-            Request::OpenSafe,
+        let msg = tr(
+            self.locale,
             "正在启动安全模式…首次启动可能需要一些时间。",
-        )
+            "正在啟動安全模式…首次啟動可能需要一些時間。",
+            "Starting safe mode… first launch may take a moment.",
+        );
+        self.start_mutation(Request::OpenSafe, msg)
     }
 
     pub fn action_stop_normal(&mut self) -> Option<PendingWork> {
         if !self.can_stop_normal() {
             return None;
         }
-        self.start_mutation(Request::StopNormal, "正在停止普通后端…")
+        let msg = tr(
+            self.locale,
+            "正在停止普通后端…",
+            "正在停止一般後端…",
+            "Stopping normal backend…",
+        );
+        self.start_mutation(Request::StopNormal, msg)
     }
 
     pub fn action_stop_safe(&mut self) -> Option<PendingWork> {
         if !self.can_stop_safe() {
             return None;
         }
-        self.start_mutation(Request::StopSafe, "正在停止安全模式…")
+        let msg = tr(
+            self.locale,
+            "正在停止安全模式…",
+            "正在停止安全模式…",
+            "Stopping safe mode…",
+        );
+        self.start_mutation(Request::StopSafe, msg)
     }
 
     pub fn action_toggle_open_mode(&mut self) {
         self.open_mode = self.open_mode.next();
+        let mode_label = self.open_mode.label_for(self.locale);
         self.set_notice(
-            format!("Web 打开方式已切换为：{}。", self.open_mode.label()),
+            trf!(
+                self.locale,
+                "Web 打开方式已切换为：{mode_label}。",
+                "Web 開啟方式已切換為：{mode_label}。",
+                "Web open mode switched to: {mode_label}."
+            ),
             NoticeKind::Info,
         );
     }
@@ -1219,14 +1556,22 @@ impl App {
         if !self.can_launch_tui() {
             return None;
         }
-        self.start_mutation(
-            Request::PrepareTuiLaunch { safe },
-            if safe {
-                "正在交接终端给 dsh-tui 安全模式（隔离 DSH_HOME）…"
-            } else {
-                "正在交接终端给 dsh-tui（前台运行）…"
-            },
-        )
+        let msg = if safe {
+            tr(
+                self.locale,
+                "正在交接终端给 dsh-tui 安全模式（隔离 DSH_HOME）…",
+                "正在交接終端給 dsh-tui 安全模式（隔離 DSH_HOME）…",
+                "Handing off terminal to dsh-tui safe mode (isolated DSH_HOME)…",
+            )
+        } else {
+            tr(
+                self.locale,
+                "正在交接终端给 dsh-tui（前台运行）…",
+                "正在交接終端給 dsh-tui（前景執行）…",
+                "Handing off terminal to dsh-tui (foreground)…",
+            )
+        };
+        self.start_mutation(Request::PrepareTuiLaunch { safe }, msg)
     }
 
     pub fn action_run_doctor(&mut self) -> Option<PendingWork> {
@@ -1238,7 +1583,15 @@ impl App {
         self.doctor = DoctorView::Loading;
         self.doctor_show = true;
         self.report_scroll = 0;
-        self.set_notice("正在运行 dsh-tui 诊断…", NoticeKind::Info);
+        self.set_notice(
+            tr(
+                self.locale,
+                "正在运行 dsh-tui 诊断…",
+                "正在執行 dsh-tui 診斷…",
+                "Running dsh-tui diagnostics…",
+            ),
+            NoticeKind::Info,
+        );
         Some(PendingWork {
             kind: WorkKind::Doctor { gen },
             request: Request::TuiDoctor,
@@ -1255,12 +1608,18 @@ impl App {
             .and_then(|s| s.cores.get(self.core_index))
             .filter(|c| !c.current)
             .cloned()?;
+        let msg = tr(
+            self.locale,
+            "正在切换内核…",
+            "正在切換核心…",
+            "Switching kernel…",
+        );
         self.start_mutation(
             Request::SwitchCore {
                 version: core.version,
                 entry: Some(core.entry),
             },
-            "正在切换内核…",
+            msg,
         )
     }
 
@@ -1285,7 +1644,12 @@ impl App {
 
     pub fn action_confirm_uninstall(&mut self) -> Option<PendingWork> {
         if let InputMode::ConfirmUninstallCore { version, entry, .. } = self.input_mode.clone() {
-            let msg = format!("正在卸载内核 {version}…");
+            let msg = trf!(
+                self.locale,
+                "正在卸载内核 {version}…",
+                "正在解除安裝核心 {version}…",
+                "Uninstalling kernel {version}…"
+            );
             self.start_mutation(Request::UninstallCore { version, entry }, &msg)
         } else {
             None
@@ -1297,10 +1661,13 @@ impl App {
             return None;
         }
         let version = self.core_query.version_input.trim().to_string();
-        self.start_mutation(
-            Request::InstallCore { version },
+        let msg = tr(
+            self.locale,
             "正在下载、校验和安装内核。当前内核会在新版本安装成功后才切换，可在操作日志查看进度。",
-        )
+            "正在下載、驗證並安裝核心。目前核心會在新版本安裝成功後才切換，可在操作日誌檢視進度。",
+            "Downloading, verifying, and installing kernel. Active kernel switches only after success; check Logs for progress.",
+        );
+        self.start_mutation(Request::InstallCore { version }, msg)
     }
 
     pub fn action_switch_selected_tui(&mut self) -> Option<PendingWork> {
@@ -1313,12 +1680,18 @@ impl App {
             .and_then(|t| t.versions.get(self.managed_index))
             .filter(|v| !v.current)
             .cloned()?;
+        let msg = tr(
+            self.locale,
+            "正在切换 dsh-tui 版本（profile 同步更新）…",
+            "正在切換 dsh-tui 版本（profile 同步更新）…",
+            "Switching dsh-tui version (syncing profile)…",
+        );
         self.start_mutation(
             Request::SwitchTui {
                 version: entry.version,
                 entry: Some(entry.entry),
             },
-            "正在切换 dsh-tui 版本（profile 同步更新）…",
+            msg,
         )
     }
 
@@ -1343,7 +1716,12 @@ impl App {
 
     pub fn action_confirm_uninstall_tui(&mut self) -> Option<PendingWork> {
         if let InputMode::ConfirmUninstallTui { version, entry, .. } = self.input_mode.clone() {
-            let msg = format!("正在卸载 dsh-tui {version}…");
+            let msg = trf!(
+                self.locale,
+                "正在卸载 dsh-tui {version}…",
+                "正在解除安裝 dsh-tui {version}…",
+                "Uninstalling dsh-tui {version}…"
+            );
             self.start_mutation(Request::UninstallTui { version, entry }, &msg)
         } else {
             None
@@ -1365,7 +1743,12 @@ impl App {
             .unwrap_or(false);
         if already_aligned {
             self.set_notice(
-                format!("已对齐：启动器与 profile 均为 dsh-tui {version}，无需操作。"),
+                trf!(
+                    self.locale,
+                    "已对齐：启动器与 profile 均为 dsh-tui {version}，无需操作。",
+                    "已對齊：啟動器與 profile 均為 dsh-tui {version}，無需操作。",
+                    "Already aligned: launcher and profile are both dsh-tui {version}."
+                ),
                 NoticeKind::Info,
             );
             return None;
@@ -1377,17 +1760,30 @@ impl App {
                 .map(|v| v.entry.clone())
         });
         match local_entry {
-            Some(entry) => self.start_mutation(
-                Request::SwitchTui {
-                    version,
-                    entry: Some(entry),
-                },
-                "正在把全局启动器对齐到 profile 版本（切换到本机已有版本）…",
-            ),
-            None => self.start_mutation(
-                Request::InstallTui { version },
-                "正在把全局启动器对齐到 profile 版本…",
-            ),
+            Some(entry) => {
+                let msg = tr(
+                    self.locale,
+                    "正在把全局启动器对齐到 profile 版本（切换到本机已有版本）…",
+                    "正在將全域啟動器對齊至 profile 版本（切換至本機既有版本）…",
+                    "Aligning launcher to profile version (switching to local copy)…",
+                );
+                self.start_mutation(
+                    Request::SwitchTui {
+                        version,
+                        entry: Some(entry),
+                    },
+                    msg,
+                )
+            }
+            None => {
+                let msg = tr(
+                    self.locale,
+                    "正在把全局启动器对齐到 profile 版本…",
+                    "正在將全域啟動器對齊至 profile 版本…",
+                    "Aligning launcher to profile version…",
+                );
+                self.start_mutation(Request::InstallTui { version }, msg)
+            }
         }
     }
 
@@ -1395,7 +1791,13 @@ impl App {
         if !self.can_align_tui_to_launcher() {
             return None;
         }
-        self.start_mutation(Request::AlignTui, "正在把 profile 对齐到当前启动器版本…")
+        let msg = tr(
+            self.locale,
+            "正在把 profile 对齐到当前启动器版本…",
+            "正在將 profile 對齊至目前啟動器版本…",
+            "Aligning profile to active launcher version…",
+        );
+        self.start_mutation(Request::AlignTui, msg)
     }
 
     pub fn action_install_tui(&mut self) -> Option<PendingWork> {
@@ -1403,10 +1805,13 @@ impl App {
             return None;
         }
         let version = self.tui_query.version_input.trim().to_string();
-        self.start_mutation(
-            Request::InstallTui { version },
+        let msg = tr(
+            self.locale,
             "正在安装 dsh-tui：同步更新 profile 与全局启动器（dsh-tui / dst），可在操作日志查看进度。",
-        )
+            "正在安裝 dsh-tui：同步更新 profile 與全域啟動器（dsh-tui / dst），可在操作日誌檢視進度。",
+            "Installing dsh-tui: updating profile and global launchers (dsh-tui / dst); see Logs for progress.",
+        );
+        self.start_mutation(Request::InstallTui { version }, msg)
     }
 
     pub fn action_cycle_profile(&mut self) {
@@ -1448,7 +1853,12 @@ impl App {
 
     fn protected_notice(&mut self) {
         self.set_notice(
-            "dsh-tui 是受保护组件：请前往页签 3 安装、对齐或卸载。",
+            tr(
+                self.locale,
+                "dsh-tui 是受保护组件：请前往页签 3 安装、对齐或卸载。",
+                "dsh-tui 是受保護元件：請前往分頁 3 安裝、對齊或解除安裝。",
+                "dsh-tui is protected: go to Tab 3 to install, align, or uninstall it.",
+            ),
             NoticeKind::Info,
         );
     }
@@ -1466,13 +1876,19 @@ impl App {
                 .get(self.plugin_index)
                 .map(|pl| (p.name.clone(), pl.clone()))
         })?;
+        let msg = tr(
+            self.locale,
+            "正在更新插件启用状态…",
+            "正在更新外掛啟用狀態…",
+            "Updating plugin enabled state…",
+        );
         self.start_mutation(
             Request::PluginToggle {
                 profile,
                 package: plugin.name,
                 enabled: !plugin.enabled,
             },
-            "正在更新插件启用状态…",
+            msg,
         )
     }
 
@@ -1482,7 +1898,7 @@ impl App {
         }
         if self.selected_plugin_protected() {
             self.protected_notice();
-            return;
+            return None.unwrap_or(());
         }
         if let Some((profile, plugin)) = self.current_profile().and_then(|p| {
             p.plugins
@@ -1498,10 +1914,13 @@ impl App {
 
     pub fn action_confirm_remove_plugin(&mut self) -> Option<PendingWork> {
         if let InputMode::ConfirmRemovePlugin { profile, package } = self.input_mode.clone() {
-            self.start_mutation(
-                Request::PluginRemove { profile, package },
+            let msg = tr(
+                self.locale,
                 "正在移除插件…",
-            )
+                "正在移除外掛…",
+                "Removing plugin…",
+            );
+            self.start_mutation(Request::PluginRemove { profile, package }, msg)
         } else {
             None
         }
@@ -1517,20 +1936,31 @@ impl App {
         }
         let Some(to) = self.sync_target_profile() else {
             self.set_notice(
-                "插件同步仅支持 web ↔ dsh-tui 两个前端 profile；请先用 [p] 切换。",
+                tr(
+                    self.locale,
+                    "插件同步仅支持 web ↔ dsh-tui 两个前端 profile；请先用 [p] 切换。",
+                    "外掛同步僅支援 web ↔ dsh-tui 兩個前端 profile；請先用 [p] 切換。",
+                    "Plugin sync only supports web ↔ dsh-tui profiles; press [p] to switch first.",
+                ),
                 NoticeKind::Info,
             );
             return None;
         };
         let plugin = self.selected_plugin()?.clone();
         let from = self.selected_profile.clone();
+        let msg = tr(
+            self.locale,
+            "正在把插件同步到另一前端 profile…普通后端将保持停止。",
+            "正在將外掛同步至另一前端 profile…一般後端將保持停止。",
+            "Syncing plugin to the other frontend profile… normal backend will remain stopped.",
+        );
         self.start_mutation(
             Request::PluginSync {
                 from_profile: from,
                 to_profile: to.into(),
                 package: plugin.name,
             },
-            "正在把插件同步到另一前端 profile…普通后端将保持停止。",
+            msg,
         )
     }
 
@@ -1556,7 +1986,13 @@ impl App {
             package: self.plugin_name_input.trim().to_string(),
             version: self.plugin_query.version_input.trim().to_string(),
         };
-        self.start_mutation(req, "正在安装插件版本…普通后端将保持停止。")
+        let msg = tr(
+            self.locale,
+            "正在安装插件版本…普通后端将保持停止。",
+            "正在安裝外掛版本…一般後端將保持停止。",
+            "Installing plugin version… normal backend will remain stopped.",
+        );
+        self.start_mutation(req, msg)
     }
 
     pub fn action_prompt_shared(&mut self, action: SharedAction) {
@@ -1569,7 +2005,12 @@ impl App {
             SharedAction::MergeDrift | SharedAction::Split => {
                 if !report.map(|r| r.shared_exists).unwrap_or(false) {
                     self.set_notice(
-                        "尚未整合共享配置；请先选择优先侧整合。",
+                        tr(
+                            self.locale,
+                            "尚未整合共享配置；请先选择优先侧整合。",
+                            "尚未整合共用設定；請先選擇優先側整合。",
+                            "Shared config is not unified yet; unify with a priority side first.",
+                        ),
                         NoticeKind::Info,
                     );
                     return;
@@ -1583,23 +2024,39 @@ impl App {
         let InputMode::ConfirmShared { action } = self.input_mode.clone() else {
             return None;
         };
+        let loc = self.locale;
         let (request, message) = match action {
             SharedAction::Unify(priority) => {
                 self.shared_priority = priority;
                 (
                     Request::UnifyProfileConfig { priority },
-                    "正在整合共享配置…普通后端会先停止。",
+                    tr(
+                        loc,
+                        "正在整合共享配置…普通后端会先停止。",
+                        "正在整合共用設定…一般後端會先停止。",
+                        "Unifying shared config… normal backend will be stopped first.",
+                    ),
                 )
             }
             SharedAction::MergeDrift => (
                 Request::UnifyProfileConfig {
                     priority: self.shared_priority,
                 },
-                "正在合并漂移项…普通后端会先停止。",
+                tr(
+                    loc,
+                    "正在合并漂移项…普通后端会先停止。",
+                    "正在合併漂移項…一般後端會先停止。",
+                    "Merging drifted entries… normal backend will be stopped first.",
+                ),
             ),
             SharedAction::Split => (
                 Request::SplitProfileConfig,
-                "正在拆回独立配置…",
+                tr(
+                    loc,
+                    "正在拆回独立配置…",
+                    "正在拆回獨立設定…",
+                    "Splitting into separate configs…",
+                ),
             ),
         };
         self.start_mutation(request, message)
@@ -1703,6 +2160,7 @@ impl App {
             KeyCode::Char('3') => self.switch_tab(Tab::Tui),
             KeyCode::Char('4') => self.switch_tab(Tab::Plugins),
             KeyCode::Char('5') => self.switch_tab(Tab::Logs),
+            KeyCode::Char('L') => self.action_cycle_locale(),
             KeyCode::Char('R') | KeyCode::F(5) => {
                 work.extend(self.request_refresh(false));
             }
@@ -2185,6 +2643,7 @@ impl App {
 
         match action {
             ClickAction::SwitchTab(tab) => self.switch_tab(tab),
+            ClickAction::CycleLocale => self.action_cycle_locale(),
             ClickAction::Refresh => {
                 work.extend(self.request_refresh(false));
             }
@@ -2438,31 +2897,43 @@ fn step_index(current: usize, len: usize, delta: isize) -> usize {
     }
 }
 
-pub fn status_label(status: RangeStatus) -> &'static str {
+pub fn status_label_for(locale: Locale, status: RangeStatus) -> &'static str {
     match status {
-        RangeStatus::Match => "声明匹配",
-        RangeStatus::Mismatch => "不匹配",
-        RangeStatus::Invalid => "声明无效",
-        RangeStatus::Unknown => "未核验",
-        RangeStatus::Undeclared => "未声明内核范围",
+        RangeStatus::Match => tr(locale, "声明匹配", "聲明相容", "Match"),
+        RangeStatus::Mismatch => tr(locale, "不匹配", "不相容", "Mismatch"),
+        RangeStatus::Invalid => tr(locale, "声明无效", "聲明無效", "Invalid"),
+        RangeStatus::Unknown => tr(locale, "未核验", "未驗證", "Unknown"),
+        RangeStatus::Undeclared => tr(locale, "未声明内核范围", "未聲明核心範圍", "Undeclared"),
+    }
+}
+
+pub fn status_label(status: RangeStatus) -> &'static str {
+    status_label_for(current_locale(), status)
+}
+
+pub fn alignment_label_for(locale: Locale, alignment: TuiAlignment) -> &'static str {
+    match alignment {
+        TuiAlignment::Aligned => tr(locale, "已对齐", "已對齊", "Aligned"),
+        TuiAlignment::Misaligned => tr(locale, "未对齐", "未對齊", "Misaligned"),
+        TuiAlignment::NotInstalled => tr(locale, "未安装", "未安裝", "Not installed"),
+        TuiAlignment::ProfileMissing => tr(locale, "缺少 profile", "缺少 profile", "No profile"),
+        TuiAlignment::Unknown => tr(locale, "对齐未知", "對齊未知", "Unknown"),
     }
 }
 
 pub fn alignment_label(alignment: TuiAlignment) -> &'static str {
-    match alignment {
-        TuiAlignment::Aligned => "已对齐",
-        TuiAlignment::Misaligned => "未对齐",
-        TuiAlignment::NotInstalled => "未安装",
-        TuiAlignment::ProfileMissing => "缺少 profile",
-        TuiAlignment::Unknown => "对齐未知",
+    alignment_label_for(current_locale(), alignment)
+}
+
+pub fn shared_status_label_for(locale: Locale, status: SharedConfigStatus) -> &'static str {
+    match status {
+        SharedConfigStatus::Unified => tr(locale, "已整合", "已整合", "Unified"),
+        SharedConfigStatus::UnifiedWithDrift => tr(locale, "检测到漂移", "偵測到漂移", "Drift detected"),
+        SharedConfigStatus::Separate => tr(locale, "未整合", "未整合", "Separate"),
+        SharedConfigStatus::Empty => tr(locale, "空配置", "空設定", "Empty"),
     }
 }
 
 pub fn shared_status_label(status: SharedConfigStatus) -> &'static str {
-    match status {
-        SharedConfigStatus::Unified => "已整合",
-        SharedConfigStatus::UnifiedWithDrift => "检测到漂移",
-        SharedConfigStatus::Separate => "未整合",
-        SharedConfigStatus::Empty => "空配置",
-    }
+    shared_status_label_for(current_locale(), status)
 }

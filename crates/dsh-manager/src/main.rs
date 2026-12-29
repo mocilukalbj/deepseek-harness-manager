@@ -12,9 +12,14 @@ use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 use crossterm::{execute, Command};
-use dsh_core::{find_project_root, load_config, ActionMessage, Config, RealMaintenance, Response};
+use dsh_core::{
+    current_locale, find_project_root, load_config, resolve_locale, set_global_locale, tf,
+    ActionMessage, Config, LocaleEnv, RealMaintenance, Response,
+};
 use dsh_manager::app::{App, HitMap, PendingWork, WorkEvent, WorkKind};
-use dsh_manager::cli::{help_text, parse_args, resolve_open_mode, CliArgs};
+use dsh_manager::cli::{
+    help_text, parse_args_from, prescan_lang_and_config, resolve_open_mode, CliArgs,
+};
 use dsh_manager::frontend::{run_tui_foreground, spec_from_plan, FrontendController};
 use dsh_manager::ui::draw;
 use dsh_manager::webview::{apply_window_side_effects, WebViewMode};
@@ -146,9 +151,21 @@ fn run_app(
     cli: CliArgs,
 ) -> Result<(), String> {
     install_panic_hook();
-    let guard = TerminalGuard::enter().map_err(|e| format!("初始化终端界面失败：{e}"))?;
+    let guard = TerminalGuard::enter().map_err(|e| {
+        tf!(
+            "初始化终端界面失败：{e}",
+            "初始化終端介面失敗：{e}",
+            "Failed to initialize terminal UI: {e}"
+        )
+    })?;
     let backend = CrosstermBackend::new(io::stdout());
-    let mut terminal = Terminal::new(backend).map_err(|e| format!("创建 TUI 渲染器失败：{e}"))?;
+    let mut terminal = Terminal::new(backend).map_err(|e| {
+        tf!(
+            "创建 TUI 渲染器失败：{e}",
+            "建立 TUI 轉譯器失敗：{e}",
+            "Failed to create TUI renderer: {e}"
+        )
+    })?;
     let mut frontend = FrontendController::new(
         cli.open_mode,
         cli.webview_exe,
@@ -172,7 +189,13 @@ fn run_app(
             .draw(|frame| {
                 last_hit_map = draw(frame, &mut app);
             })
-            .map_err(|e| format!("绘制界面失败：{e}"))?;
+            .map_err(|e| {
+                tf!(
+                    "绘制界面失败：{e}",
+                    "繪製介面失敗：{e}",
+                    "Failed to draw interface: {e}"
+                )
+            })?;
 
         while let Ok(ev) = rx.try_recv() {
             let mut replacement: Option<WorkEvent> = None;
@@ -244,6 +267,9 @@ fn run_app(
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
                     let was_busy = app.busy;
                     let work = app.handle_key(key.code, key.modifiers);
+                    if app.locale != current_locale() {
+                        set_global_locale(app.locale);
+                    }
                     if !was_busy && app.busy {
                         last_busy_refresh = Instant::now();
                     }
@@ -270,6 +296,9 @@ fn run_app(
                         }
                         _ => Vec::new(),
                     };
+                    if app.locale != current_locale() {
+                        set_global_locale(app.locale);
+                    }
                     if !was_busy && app.busy {
                         last_busy_refresh = Instant::now();
                     }
@@ -286,7 +315,27 @@ fn run_app(
 }
 
 fn main() {
-    let mut cli = match parse_args() {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let locale_env = LocaleEnv::from_process();
+    let project_root = find_project_root();
+
+    // Pre-initialize locale from `--lang` > `DSHM_LANG` > best-effort `backend.json` > OS env
+    // so `--help` and early argument/config errors are localized immediately.
+    let (pre_lang, pre_config) = prescan_lang_and_config(raw_args.iter().cloned());
+    let early_config_lang = pre_config
+        .unwrap_or_else(|| project_root.join("backend.json"))
+        .pipe_load_lang();
+    if let Ok(loc) = resolve_locale(
+        pre_lang.as_deref(),
+        early_config_lang.as_deref(),
+        &locale_env,
+    ) {
+        set_global_locale(loc);
+    } else {
+        set_global_locale(dsh_core::detect_system_locale(&locale_env));
+    }
+
+    let mut cli = match parse_args_from(raw_args) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
@@ -302,7 +351,6 @@ fn main() {
         return;
     }
 
-    let project_root = find_project_root();
     let config_path = cli
         .config_path
         .clone()
@@ -314,6 +362,14 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // Finalize locale with authoritative CLI `--lang` > `DSHM_LANG` > `backend.json.lang` > OS env.
+    match resolve_locale(cli.lang.as_deref(), config.lang.as_deref(), &locale_env) {
+        Ok(loc) => set_global_locale(loc),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
     // CLI --open-mode > backend.json web_open_mode > browser default.
     cli.open_mode = match resolve_open_mode(&cli, config.web_open_mode.as_deref()) {
         Ok(mode) => mode,
@@ -333,5 +389,17 @@ fn main() {
     if let Err(e) = run_app(maintenance, config, project_root, cli) {
         eprintln!("{e}");
         std::process::exit(1);
+    }
+}
+
+trait BestEffortLang {
+    fn pipe_load_lang(&self) -> Option<String>;
+}
+
+impl BestEffortLang for PathBuf {
+    fn pipe_load_lang(&self) -> Option<String> {
+        let bytes = std::fs::read(self).ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        v.get("lang").and_then(|x| x.as_str()).map(str::to_string)
     }
 }
