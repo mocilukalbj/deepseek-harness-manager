@@ -1,0 +1,459 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1242" height="577" viewBox="0 0 1242 577" role="img" aria-label="DeepSeek Harness Manager (繁體中文)">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="50%" stop-color="#131c36"/>
+      <stop offset="100%" stop-color="#1b1636"/>
+    </linearGradient>
+    <radialGradient id="glow-a" cx="18%" cy="15%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-b" cx="85%" cy="85%" r="55%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="win-shadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#04060d" flood-opacity="0.62"/>
+    </filter>
+    <clipPath id="win-clip">
+      <rect x="34.0" y="30.0" width="1173.6" height="516.8" rx="12" ry="12"/>
+    </clipPath>
+  </defs>
+  <style>
+    .t { font-family: 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Fira Code', 'Sarasa Mono TC', 'Noto Sans Mono CJK TC', 'PingFang TC', 'Microsoft JhengHei', 'DejaVu Sans Mono', monospace; font-size: 12.0px; }
+    .b { font-weight: 700; }
+    .c { font-family: 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Fira Code', 'Sarasa Mono TC', 'Noto Sans Mono CJK TC', 'PingFang TC', 'Microsoft JhengHei', 'DejaVu Sans Mono', monospace; font-size: 12.5px; }
+  </style>
+  <rect width="1242" height="577" rx="16" ry="16" fill="url(#bg-grad)"/>
+  <rect width="1242" height="577" rx="16" ry="16" fill="url(#glow-a)"/>
+  <rect width="1242" height="577" rx="16" ry="16" fill="url(#glow-b)"/>
+  <rect x="34.0" y="30.0" width="1173.6" height="516.8" rx="12" ry="12" fill="#161822" filter="url(#win-shadow)"/>
+  <g clip-path="url(#win-clip)">
+    <rect x="34.0" y="30.0" width="1173.6" height="516.8" fill="#161822"/>
+    <rect x="34.0" y="30.0" width="1173.6" height="38.0" fill="#1e2130"/>
+    <line x1="34.0" y1="68.0" x2="1207.6" y2="68.0" stroke="#2d324a" stroke-width="1"/>
+    <circle cx="56.0" cy="49.0" r="6" fill="#ff5f56"/>
+    <circle cx="76.0" cy="49.0" r="6" fill="#ffbd2e"/>
+    <circle cx="96.0" cy="49.0" r="6" fill="#27c93f"/>
+    <text class="c b" x="620.8" y="53.5" fill="#a9b1d6" text-anchor="middle">dshm --lang zh-TW</text>
+    <rect x="1109.6" y="39.0" width="84.0" height="20" rx="10" fill="#292e42" stroke="#414868" stroke-width="1"/>
+    <text class="c" x="1151.6" y="53.0" fill="#bb9af7" text-anchor="middle">繁體中文</text>
+  </g>
+  <rect x="34.0" y="30.0" width="1173.6" height="516.8" rx="12" ry="12" fill="none" stroke="#343b58" stroke-width="1.2"/>
+  <g>
+    <line x1="390.40" y1="91.80" x2="1182.40" y2="91.80" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="131.00" x2="1182.40" y2="131.00" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="181.60" y1="150.60" x2="1182.40" y2="150.60" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="59.20" y1="189.80" x2="1182.40" y2="189.80" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="196.00" y1="209.40" x2="1182.40" y2="209.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="268.20" x2="1182.40" y2="268.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="131.20" y1="287.80" x2="613.60" y2="287.80" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="772.00" y1="287.80" x2="1182.40" y2="287.80" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="425.00" x2="613.60" y2="425.00" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="628.00" y1="425.00" x2="1182.40" y2="425.00" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="444.60" x2="1182.40" y2="444.60" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="503.40" x2="1182.40" y2="503.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="101.60" x2="55.60" y2="121.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="160.40" x2="55.60" y2="180.00" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="55.60" y1="219.20" x2="55.60" y2="258.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="297.60" x2="55.60" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="454.40" x2="55.60" y2="493.60" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="617.20" y1="297.60" x2="617.20" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="624.40" y1="297.60" x2="624.40" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="101.60" x2="1186.00" y2="121.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="160.40" x2="1186.00" y2="180.00" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="1186.00" y1="219.20" x2="1186.00" y2="258.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="297.60" x2="1186.00" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="454.40" x2="1186.00" y2="493.60" stroke="#c8d3f5" stroke-width="1.25"/>
+    <path d="M 59.20 91.80 L 58.60 91.80 Q 55.60 91.80 55.60 94.80 L 55.60 101.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 91.80 L 1183.00 91.80 Q 1186.00 91.80 1186.00 94.80 L 1186.00 101.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 121.20 L 55.60 128.00 Q 55.60 131.00 58.60 131.00 L 59.20 131.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 121.20 L 1186.00 128.00 Q 1186.00 131.00 1183.00 131.00 L 1182.40 131.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 150.60 L 58.60 150.60 Q 55.60 150.60 55.60 153.60 L 55.60 160.40" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 150.60 L 1183.00 150.60 Q 1186.00 150.60 1186.00 153.60 L 1186.00 160.40" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 180.00 L 55.60 186.80 Q 55.60 189.80 58.60 189.80 L 59.20 189.80" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 180.00 L 1186.00 186.80 Q 1186.00 189.80 1183.00 189.80 L 1182.40 189.80" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 209.40 L 58.60 209.40 Q 55.60 209.40 55.60 212.40 L 55.60 219.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 209.40 L 1183.00 209.40 Q 1186.00 209.40 1186.00 212.40 L 1186.00 219.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 258.40 L 55.60 265.20 Q 55.60 268.20 58.60 268.20 L 59.20 268.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 258.40 L 1186.00 265.20 Q 1186.00 268.20 1183.00 268.20 L 1182.40 268.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 287.80 L 58.60 287.80 Q 55.60 287.80 55.60 290.80 L 55.60 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 613.60 287.80 L 614.20 287.80 Q 617.20 287.80 617.20 290.80 L 617.20 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 628.00 287.80 L 627.40 287.80 Q 624.40 287.80 624.40 290.80 L 624.40 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 287.80 L 1183.00 287.80 Q 1186.00 287.80 1186.00 290.80 L 1186.00 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 415.20 L 55.60 422.00 Q 55.60 425.00 58.60 425.00 L 59.20 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 617.20 415.20 L 617.20 422.00 Q 617.20 425.00 614.20 425.00 L 613.60 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 624.40 415.20 L 624.40 422.00 Q 624.40 425.00 627.40 425.00 L 628.00 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 415.20 L 1186.00 422.00 Q 1186.00 425.00 1183.00 425.00 L 1182.40 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 444.60 L 58.60 444.60 Q 55.60 444.60 55.60 447.60 L 55.60 454.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 444.60 L 1183.00 444.60 Q 1186.00 444.60 1186.00 447.60 L 1186.00 454.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 493.60 L 55.60 500.40 Q 55.60 503.40 58.60 503.40 L 59.20 503.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 493.60 L 1186.00 500.40 Q 1186.00 503.40 1183.00 503.40 L 1182.40 503.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+  </g>
+  <g>
+    <line x1="66.40" y1="119.20" x2="145.60" y2="119.20" stroke="#7dcfff" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+  <g>
+    <text class="t" x="66.40" y="96.50" fill="#c8d3f5" xml:space="preserve">DeepSeek Harness</text>
+    <text class="t" x="192.40" y="96.50" fill="#c8d3f5" text-anchor="middle">·</text>
+    <text class="t" x="203.20" y="96.50" fill="#c8d3f5" xml:space="preserve">dshm [RUST TUI + WEB/TUI]</text>
+    <text class="t b" x="66.40" y="116.10" fill="#7dcfff" xml:space="preserve">1</text>
+    <text class="t b" x="88.00" y="116.10" fill="#7dcfff" text-anchor="middle">啟</text>
+    <text class="t b" x="102.40" y="116.10" fill="#7dcfff" text-anchor="middle">動</text>
+    <text class="t b" x="116.80" y="116.10" fill="#7dcfff" text-anchor="middle">與</text>
+    <text class="t b" x="131.20" y="116.10" fill="#7dcfff" text-anchor="middle">前</text>
+    <text class="t b" x="145.60" y="116.10" fill="#7dcfff" text-anchor="middle">端</text>
+    <text class="t" x="167.20" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="188.80" y="116.10" fill="#a9b1d6" xml:space="preserve">2</text>
+    <text class="t" x="210.40" y="116.10" fill="#a9b1d6" text-anchor="middle">核</text>
+    <text class="t" x="224.80" y="116.10" fill="#a9b1d6" text-anchor="middle">心</text>
+    <text class="t" x="239.20" y="116.10" fill="#a9b1d6" text-anchor="middle">版</text>
+    <text class="t" x="253.60" y="116.10" fill="#a9b1d6" text-anchor="middle">本</text>
+    <text class="t" x="275.20" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="296.80" y="116.10" fill="#a9b1d6" xml:space="preserve">3 dsh-tui</text>
+    <text class="t" x="376.00" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="397.60" y="116.10" fill="#a9b1d6" xml:space="preserve">4</text>
+    <text class="t" x="419.20" y="116.10" fill="#a9b1d6" text-anchor="middle">外</text>
+    <text class="t" x="433.60" y="116.10" fill="#a9b1d6" text-anchor="middle">掛</text>
+    <text class="t" x="448.00" y="116.10" fill="#a9b1d6" text-anchor="middle">與</text>
+    <text class="t" x="462.40" y="116.10" fill="#a9b1d6" text-anchor="middle">設</text>
+    <text class="t" x="476.80" y="116.10" fill="#a9b1d6" text-anchor="middle">定</text>
+    <text class="t" x="498.40" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="520.00" y="116.10" fill="#a9b1d6" xml:space="preserve">5</text>
+    <text class="t" x="541.60" y="116.10" fill="#a9b1d6" text-anchor="middle">操</text>
+    <text class="t" x="556.00" y="116.10" fill="#a9b1d6" text-anchor="middle">作</text>
+    <text class="t" x="570.40" y="116.10" fill="#a9b1d6" text-anchor="middle">日</text>
+    <text class="t" x="584.80" y="116.10" fill="#a9b1d6" text-anchor="middle">誌</text>
+    <text class="t" x="966.40" y="116.10" fill="#bb9af7" xml:space="preserve">[L</text>
+    <text class="t" x="995.20" y="116.10" fill="#bb9af7" text-anchor="middle">繁</text>
+    <text class="t" x="1002.40" y="116.10" fill="#bb9af7" xml:space="preserve">]</text>
+    <text class="t" x="1024.00" y="116.10" fill="#7dcfff" xml:space="preserve">[R</text>
+    <text class="t" x="1052.80" y="116.10" fill="#7dcfff" text-anchor="middle">重</text>
+    <text class="t" x="1067.20" y="116.10" fill="#7dcfff" text-anchor="middle">新</text>
+    <text class="t" x="1081.60" y="116.10" fill="#7dcfff" text-anchor="middle">整</text>
+    <text class="t" x="1096.00" y="116.10" fill="#7dcfff" text-anchor="middle">理</text>
+    <text class="t" x="1103.20" y="116.10" fill="#7dcfff" xml:space="preserve">]</text>
+    <text class="t" x="1124.80" y="116.10" fill="#a9b1d6" xml:space="preserve">[q</text>
+    <text class="t" x="1153.60" y="116.10" fill="#a9b1d6" text-anchor="middle">結</text>
+    <text class="t" x="1168.00" y="116.10" fill="#a9b1d6" text-anchor="middle">束</text>
+    <text class="t" x="1175.20" y="116.10" fill="#a9b1d6" xml:space="preserve">]</text>
+    <text class="t" x="73.60" y="155.30" fill="#9ece6a" text-anchor="middle">狀</text>
+    <text class="t" x="88.00" y="155.30" fill="#9ece6a" text-anchor="middle">態</text>
+    <text class="t" x="102.40" y="155.30" fill="#9ece6a" text-anchor="middle">通</text>
+    <text class="t" x="116.80" y="155.30" fill="#9ece6a" text-anchor="middle">知</text>
+    <text class="t" x="134.80" y="155.30" fill="#9ece6a" text-anchor="middle">·</text>
+    <text class="t" x="152.80" y="155.30" fill="#9ece6a" text-anchor="middle">完</text>
+    <text class="t" x="167.20" y="155.30" fill="#9ece6a" text-anchor="middle">成</text>
+    <text class="t" x="66.40" y="174.90" fill="#9ece6a" text-anchor="middle">已</text>
+    <text class="t" x="80.80" y="174.90" fill="#9ece6a" text-anchor="middle">在</text>
+    <text class="t" x="95.20" y="174.90" fill="#9ece6a" xml:space="preserve">WebView</text>
+    <text class="t" x="160.00" y="174.90" fill="#9ece6a" text-anchor="middle">視</text>
+    <text class="t" x="174.40" y="174.90" fill="#9ece6a" text-anchor="middle">窗</text>
+    <text class="t" x="188.80" y="174.90" fill="#9ece6a" text-anchor="middle">開</text>
+    <text class="t" x="203.20" y="174.90" fill="#9ece6a" text-anchor="middle">啟</text>
+    <text class="t" x="217.60" y="174.90" fill="#9ece6a" text-anchor="middle">一</text>
+    <text class="t" x="232.00" y="174.90" fill="#9ece6a" text-anchor="middle">般</text>
+    <text class="t" x="246.40" y="174.90" fill="#9ece6a" text-anchor="middle">模</text>
+    <text class="t" x="260.80" y="174.90" fill="#9ece6a" text-anchor="middle">式</text>
+    <text class="t" x="278.80" y="174.90" fill="#9ece6a" text-anchor="middle">·</text>
+    <text class="t" x="289.60" y="174.90" fill="#9ece6a" xml:space="preserve">0.3.0-rc.1</text>
+    <text class="t" x="368.80" y="174.90" fill="#9ece6a" text-anchor="middle">（</text>
+    <text class="t" x="376.00" y="174.90" fill="#9ece6a" xml:space="preserve">http://127.0.0.1:3080/?token=[REDACTED]</text>
+    <text class="t" x="664.00" y="174.90" fill="#9ece6a" text-anchor="middle">）</text>
+    <text class="t" x="678.40" y="174.90" fill="#9ece6a" text-anchor="middle">。</text>
+    <text class="t" x="73.60" y="214.10" fill="#c8d3f5" text-anchor="middle">啟</text>
+    <text class="t" x="88.00" y="214.10" fill="#c8d3f5" text-anchor="middle">動</text>
+    <text class="t" x="102.40" y="214.10" fill="#c8d3f5" text-anchor="middle">與</text>
+    <text class="t" x="116.80" y="214.10" fill="#c8d3f5" text-anchor="middle">前</text>
+    <text class="t" x="131.20" y="214.10" fill="#c8d3f5" text-anchor="middle">端</text>
+    <text class="t" x="149.20" y="214.10" fill="#c8d3f5" text-anchor="middle">·</text>
+    <text class="t" x="167.20" y="214.10" fill="#c8d3f5" text-anchor="middle">概</text>
+    <text class="t" x="181.60" y="214.10" fill="#c8d3f5" text-anchor="middle">覽</text>
+    <text class="t" x="66.40" y="233.70" fill="#6c76a8" text-anchor="middle">核</text>
+    <text class="t" x="80.80" y="233.70" fill="#6c76a8" text-anchor="middle">心</text>
+    <text class="t" x="88.00" y="233.70" fill="#6c76a8" xml:space="preserve">:</text>
+    <text class="t b" x="102.40" y="233.70" fill="#c8d3f5" xml:space="preserve">0.3.0-rc.1</text>
+    <text class="t" x="188.80" y="233.70" fill="#9ece6a" xml:space="preserve">[Web</text>
+    <text class="t" x="232.00" y="233.70" fill="#9ece6a" text-anchor="middle">後</text>
+    <text class="t" x="246.40" y="233.70" fill="#9ece6a" text-anchor="middle">端</text>
+    <text class="t" x="260.80" y="233.70" fill="#9ece6a" text-anchor="middle">執</text>
+    <text class="t" x="275.20" y="233.70" fill="#9ece6a" text-anchor="middle">行</text>
+    <text class="t" x="289.60" y="233.70" fill="#9ece6a" text-anchor="middle">中</text>
+    <text class="t" x="296.80" y="233.70" fill="#9ece6a" xml:space="preserve">]</text>
+    <text class="t" x="318.40" y="233.70" fill="#6c76a8" xml:space="preserve">[</text>
+    <text class="t" x="332.80" y="233.70" fill="#6c76a8" text-anchor="middle">安</text>
+    <text class="t" x="347.20" y="233.70" fill="#6c76a8" text-anchor="middle">全</text>
+    <text class="t" x="361.60" y="233.70" fill="#6c76a8" text-anchor="middle">模</text>
+    <text class="t" x="376.00" y="233.70" fill="#6c76a8" text-anchor="middle">式</text>
+    <text class="t" x="390.40" y="233.70" fill="#6c76a8" text-anchor="middle">未</text>
+    <text class="t" x="404.80" y="233.70" fill="#6c76a8" text-anchor="middle">執</text>
+    <text class="t" x="419.20" y="233.70" fill="#6c76a8" text-anchor="middle">行</text>
+    <text class="t" x="426.40" y="233.70" fill="#6c76a8" xml:space="preserve">]</text>
+    <text class="t" x="59.20" y="253.30" fill="#6c76a8" xml:space="preserve">dsh-tui:</text>
+    <text class="t b" x="124.00" y="253.30" fill="#c8d3f5" xml:space="preserve">0.21.1</text>
+    <text class="t" x="174.40" y="253.30" fill="#9ece6a" xml:space="preserve">[</text>
+    <text class="t" x="188.80" y="253.30" fill="#9ece6a" text-anchor="middle">已</text>
+    <text class="t" x="203.20" y="253.30" fill="#9ece6a" text-anchor="middle">對</text>
+    <text class="t" x="217.60" y="253.30" fill="#9ece6a" text-anchor="middle">齊</text>
+    <text class="t" x="224.80" y="253.30" fill="#9ece6a" xml:space="preserve">]</text>
+    <text class="t b" x="239.20" y="253.30" fill="#9ece6a" xml:space="preserve">[</text>
+    <text class="t b" x="253.60" y="253.30" fill="#9ece6a" text-anchor="middle">相</text>
+    <text class="t b" x="268.00" y="253.30" fill="#9ece6a" text-anchor="middle">容</text>
+    <text class="t b" x="275.20" y="253.30" fill="#9ece6a" xml:space="preserve">:</text>
+    <text class="t b" x="289.60" y="253.30" fill="#9ece6a" text-anchor="middle">聲</text>
+    <text class="t b" x="304.00" y="253.30" fill="#9ece6a" text-anchor="middle">明</text>
+    <text class="t b" x="318.40" y="253.30" fill="#9ece6a" text-anchor="middle">相</text>
+    <text class="t b" x="332.80" y="253.30" fill="#9ece6a" text-anchor="middle">容</text>
+    <text class="t b" x="340.00" y="253.30" fill="#9ece6a" xml:space="preserve">]</text>
+    <text class="t" x="376.00" y="253.30" fill="#6c76a8" text-anchor="middle">共</text>
+    <text class="t" x="390.40" y="253.30" fill="#6c76a8" text-anchor="middle">用</text>
+    <text class="t" x="404.80" y="253.30" fill="#6c76a8" text-anchor="middle">設</text>
+    <text class="t" x="419.20" y="253.30" fill="#6c76a8" text-anchor="middle">定</text>
+    <text class="t" x="426.40" y="253.30" fill="#6c76a8" xml:space="preserve">:</text>
+    <text class="t" x="448.00" y="253.30" fill="#9ece6a" text-anchor="middle">已</text>
+    <text class="t" x="462.40" y="253.30" fill="#9ece6a" text-anchor="middle">整</text>
+    <text class="t" x="476.80" y="253.30" fill="#9ece6a" text-anchor="middle">合</text>
+    <text class="t" x="66.40" y="292.50" fill="#c8d3f5" xml:space="preserve">Web</text>
+    <text class="t" x="102.40" y="292.50" fill="#c8d3f5" text-anchor="middle">前</text>
+    <text class="t" x="116.80" y="292.50" fill="#c8d3f5" text-anchor="middle">端</text>
+    <text class="t" x="635.20" y="292.50" fill="#c8d3f5" xml:space="preserve">TUI</text>
+    <text class="t" x="671.20" y="292.50" fill="#c8d3f5" text-anchor="middle">前</text>
+    <text class="t" x="685.60" y="292.50" fill="#c8d3f5" text-anchor="middle">端</text>
+    <text class="t" x="700.00" y="292.50" fill="#c8d3f5" xml:space="preserve">(dsh-tui)</text>
+    <text class="t" x="66.40" y="312.10" fill="#c8d3f5" text-anchor="middle">一</text>
+    <text class="t" x="80.80" y="312.10" fill="#c8d3f5" text-anchor="middle">般</text>
+    <text class="t" x="95.20" y="312.10" fill="#c8d3f5" text-anchor="middle">模</text>
+    <text class="t" x="109.60" y="312.10" fill="#c8d3f5" text-anchor="middle">式</text>
+    <text class="t" x="124.00" y="312.10" fill="#c8d3f5" text-anchor="middle">載</text>
+    <text class="t" x="138.40" y="312.10" fill="#c8d3f5" text-anchor="middle">入</text>
+    <text class="t" x="152.80" y="312.10" fill="#c8d3f5" text-anchor="middle">日</text>
+    <text class="t" x="167.20" y="312.10" fill="#c8d3f5" text-anchor="middle">常</text>
+    <text class="t" x="181.60" y="312.10" fill="#c8d3f5" text-anchor="middle">外</text>
+    <text class="t" x="196.00" y="312.10" fill="#c8d3f5" text-anchor="middle">掛</text>
+    <text class="t" x="210.40" y="312.10" fill="#c8d3f5" text-anchor="middle">、</text>
+    <text class="t" x="224.80" y="312.10" fill="#c8d3f5" text-anchor="middle">工</text>
+    <text class="t" x="239.20" y="312.10" fill="#c8d3f5" text-anchor="middle">作</text>
+    <text class="t" x="253.60" y="312.10" fill="#c8d3f5" text-anchor="middle">階</text>
+    <text class="t" x="268.00" y="312.10" fill="#c8d3f5" text-anchor="middle">段</text>
+    <text class="t" x="282.40" y="312.10" fill="#c8d3f5" text-anchor="middle">與</text>
+    <text class="t" x="296.80" y="312.10" fill="#c8d3f5" text-anchor="middle">設</text>
+    <text class="t" x="311.20" y="312.10" fill="#c8d3f5" text-anchor="middle">定</text>
+    <text class="t" x="325.60" y="312.10" fill="#c8d3f5" text-anchor="middle">；</text>
+    <text class="t" x="340.00" y="312.10" fill="#c8d3f5" text-anchor="middle">安</text>
+    <text class="t" x="354.40" y="312.10" fill="#c8d3f5" text-anchor="middle">全</text>
+    <text class="t" x="368.80" y="312.10" fill="#c8d3f5" text-anchor="middle">模</text>
+    <text class="t" x="383.20" y="312.10" fill="#c8d3f5" text-anchor="middle">式</text>
+    <text class="t" x="397.60" y="312.10" fill="#c8d3f5" text-anchor="middle">略</text>
+    <text class="t" x="412.00" y="312.10" fill="#c8d3f5" text-anchor="middle">過</text>
+    <text class="t" x="426.40" y="312.10" fill="#c8d3f5" text-anchor="middle">第</text>
+    <text class="t" x="440.80" y="312.10" fill="#c8d3f5" text-anchor="middle">三</text>
+    <text class="t" x="455.20" y="312.10" fill="#c8d3f5" text-anchor="middle">方</text>
+    <text class="t" x="469.60" y="312.10" fill="#c8d3f5" text-anchor="middle">外</text>
+    <text class="t" x="484.00" y="312.10" fill="#c8d3f5" text-anchor="middle">掛</text>
+    <text class="t" x="498.40" y="312.10" fill="#c8d3f5" text-anchor="middle">，</text>
+    <text class="t" x="512.80" y="312.10" fill="#c8d3f5" text-anchor="middle">使</text>
+    <text class="t" x="527.20" y="312.10" fill="#c8d3f5" text-anchor="middle">用</text>
+    <text class="t" x="541.60" y="312.10" fill="#c8d3f5" text-anchor="middle">隔</text>
+    <text class="t" x="556.00" y="312.10" fill="#c8d3f5" text-anchor="middle">離</text>
+    <text class="t" x="635.20" y="312.10" fill="#c8d3f5" text-anchor="middle">前</text>
+    <text class="t" x="649.60" y="312.10" fill="#c8d3f5" text-anchor="middle">景</text>
+    <text class="t" x="664.00" y="312.10" fill="#c8d3f5" text-anchor="middle">交</text>
+    <text class="t" x="678.40" y="312.10" fill="#c8d3f5" text-anchor="middle">接</text>
+    <text class="t" x="692.80" y="312.10" fill="#c8d3f5" text-anchor="middle">：</text>
+    <text class="t" x="707.20" y="312.10" fill="#c8d3f5" text-anchor="middle">完</text>
+    <text class="t" x="721.60" y="312.10" fill="#c8d3f5" text-anchor="middle">整</text>
+    <text class="t" x="736.00" y="312.10" fill="#c8d3f5" text-anchor="middle">還</text>
+    <text class="t" x="750.40" y="312.10" fill="#c8d3f5" text-anchor="middle">原</text>
+    <text class="t" x="764.80" y="312.10" fill="#c8d3f5" text-anchor="middle">終</text>
+    <text class="t" x="779.20" y="312.10" fill="#c8d3f5" text-anchor="middle">端</text>
+    <text class="t" x="793.60" y="312.10" fill="#c8d3f5" text-anchor="middle">後</text>
+    <text class="t" x="808.00" y="312.10" fill="#c8d3f5" text-anchor="middle">執</text>
+    <text class="t" x="822.40" y="312.10" fill="#c8d3f5" text-anchor="middle">行</text>
+    <text class="t" x="836.80" y="312.10" fill="#c8d3f5" xml:space="preserve">dsh-tui</text>
+    <text class="t" x="894.40" y="312.10" fill="#c8d3f5" text-anchor="middle">，</text>
+    <text class="t" x="908.80" y="312.10" fill="#c8d3f5" text-anchor="middle">結</text>
+    <text class="t" x="923.20" y="312.10" fill="#c8d3f5" text-anchor="middle">束</text>
+    <text class="t" x="937.60" y="312.10" fill="#c8d3f5" text-anchor="middle">後</text>
+    <text class="t" x="952.00" y="312.10" fill="#c8d3f5" text-anchor="middle">自</text>
+    <text class="t" x="966.40" y="312.10" fill="#c8d3f5" text-anchor="middle">動</text>
+    <text class="t" x="980.80" y="312.10" fill="#c8d3f5" text-anchor="middle">返</text>
+    <text class="t" x="995.20" y="312.10" fill="#c8d3f5" text-anchor="middle">回</text>
+    <text class="t" x="1009.60" y="312.10" fill="#c8d3f5" text-anchor="middle">管</text>
+    <text class="t" x="1024.00" y="312.10" fill="#c8d3f5" text-anchor="middle">理</text>
+    <text class="t" x="1038.40" y="312.10" fill="#c8d3f5" text-anchor="middle">介</text>
+    <text class="t" x="1052.80" y="312.10" fill="#c8d3f5" text-anchor="middle">面</text>
+    <text class="t" x="1067.20" y="312.10" fill="#c8d3f5" text-anchor="middle">並</text>
+    <text class="t" x="1081.60" y="312.10" fill="#c8d3f5" text-anchor="middle">回</text>
+    <text class="t" x="1096.00" y="312.10" fill="#c8d3f5" text-anchor="middle">報</text>
+    <text class="t" x="1110.40" y="312.10" fill="#c8d3f5" text-anchor="middle">結</text>
+    <text class="t" x="1124.80" y="312.10" fill="#c8d3f5" text-anchor="middle">束</text>
+    <text class="t" x="1139.20" y="312.10" fill="#c8d3f5" text-anchor="middle">代</text>
+    <text class="t" x="1153.60" y="312.10" fill="#c8d3f5" text-anchor="middle">碼</text>
+    <text class="t" x="1168.00" y="312.10" fill="#c8d3f5" text-anchor="middle">。</text>
+    <text class="t" x="59.20" y="331.70" fill="#c8d3f5" xml:space="preserve">DSH_HOME</text>
+    <text class="t" x="124.00" y="331.70" fill="#c8d3f5" text-anchor="middle">。</text>
+    <text class="t b" x="59.20" y="370.90" fill="#7dcfff" xml:space="preserve">[o]</text>
+    <text class="t b" x="95.20" y="370.90" fill="#7dcfff" text-anchor="middle">一</text>
+    <text class="t b" x="109.60" y="370.90" fill="#7dcfff" text-anchor="middle">般</text>
+    <text class="t b" x="124.00" y="370.90" fill="#7dcfff" xml:space="preserve">Web</text>
+    <text class="t" x="167.20" y="370.90" fill="#e0af68" xml:space="preserve">[x]</text>
+    <text class="t" x="203.20" y="370.90" fill="#e0af68" text-anchor="middle">停</text>
+    <text class="t" x="217.60" y="370.90" fill="#e0af68" text-anchor="middle">後</text>
+    <text class="t" x="232.00" y="370.90" fill="#e0af68" text-anchor="middle">端</text>
+    <text class="t b" x="59.20" y="390.50" fill="#7dcfff" xml:space="preserve">[s]</text>
+    <text class="t b" x="95.20" y="390.50" fill="#7dcfff" text-anchor="middle">安</text>
+    <text class="t b" x="109.60" y="390.50" fill="#7dcfff" text-anchor="middle">全</text>
+    <text class="t b" x="124.00" y="390.50" fill="#7dcfff" xml:space="preserve">Web</text>
+    <text class="t" x="167.20" y="390.50" fill="#6c76a8" xml:space="preserve">[k]</text>
+    <text class="t" x="203.20" y="390.50" fill="#6c76a8" text-anchor="middle">停</text>
+    <text class="t" x="217.60" y="390.50" fill="#6c76a8" text-anchor="middle">安</text>
+    <text class="t" x="232.00" y="390.50" fill="#6c76a8" text-anchor="middle">全</text>
+    <text class="t b" x="628.00" y="390.50" fill="#7dcfff" xml:space="preserve">[t]</text>
+    <text class="t b" x="664.00" y="390.50" fill="#7dcfff" text-anchor="middle">啟</text>
+    <text class="t b" x="678.40" y="390.50" fill="#7dcfff" text-anchor="middle">動</text>
+    <text class="t b" x="692.80" y="390.50" fill="#7dcfff" xml:space="preserve">dsh-tui</text>
+    <text class="t b" x="764.80" y="390.50" fill="#7dcfff" xml:space="preserve">[u] TUI</text>
+    <text class="t b" x="829.60" y="390.50" fill="#7dcfff" text-anchor="middle">安</text>
+    <text class="t b" x="844.00" y="390.50" fill="#7dcfff" text-anchor="middle">全</text>
+    <text class="t b" x="858.40" y="390.50" fill="#7dcfff" text-anchor="middle">模</text>
+    <text class="t b" x="872.80" y="390.50" fill="#7dcfff" text-anchor="middle">式</text>
+    <text class="t" x="59.20" y="410.10" fill="#bb9af7" xml:space="preserve">[m]</text>
+    <text class="t" x="95.20" y="410.10" fill="#bb9af7" text-anchor="middle">開</text>
+    <text class="t" x="109.60" y="410.10" fill="#bb9af7" text-anchor="middle">啟</text>
+    <text class="t" x="124.00" y="410.10" fill="#bb9af7" text-anchor="middle">方</text>
+    <text class="t" x="138.40" y="410.10" fill="#bb9af7" text-anchor="middle">式</text>
+    <text class="t" x="145.60" y="410.10" fill="#bb9af7" xml:space="preserve">:</text>
+    <text class="t" x="167.20" y="410.10" fill="#bb9af7" text-anchor="middle">自</text>
+    <text class="t" x="181.60" y="410.10" fill="#bb9af7" text-anchor="middle">動</text>
+    <text class="t" x="628.00" y="410.10" fill="#7dcfff" xml:space="preserve">[D]</text>
+    <text class="t" x="664.00" y="410.10" fill="#7dcfff" text-anchor="middle">執</text>
+    <text class="t" x="678.40" y="410.10" fill="#7dcfff" text-anchor="middle">行</text>
+    <text class="t" x="692.80" y="410.10" fill="#7dcfff" text-anchor="middle">診</text>
+    <text class="t" x="707.20" y="410.10" fill="#7dcfff" text-anchor="middle">斷</text>
+    <text class="t" x="736.00" y="410.10" fill="#7dcfff" xml:space="preserve">[j]</text>
+    <text class="t" x="772.00" y="410.10" fill="#7dcfff" text-anchor="middle">管</text>
+    <text class="t" x="786.40" y="410.10" fill="#7dcfff" text-anchor="middle">理</text>
+    <text class="t" x="800.80" y="410.10" fill="#7dcfff" xml:space="preserve">dsh-tui</text>
+    <text class="t" x="862.00" y="410.10" fill="#7dcfff" text-anchor="middle">→</text>
+    <text class="t" x="66.40" y="468.90" fill="#6c76a8" text-anchor="middle">安</text>
+    <text class="t" x="80.80" y="468.90" fill="#6c76a8" text-anchor="middle">全</text>
+    <text class="t" x="95.20" y="468.90" fill="#6c76a8" text-anchor="middle">模</text>
+    <text class="t" x="109.60" y="468.90" fill="#6c76a8" text-anchor="middle">式</text>
+    <text class="t" x="124.00" y="468.90" fill="#6c76a8" text-anchor="middle">使</text>
+    <text class="t" x="138.40" y="468.90" fill="#6c76a8" text-anchor="middle">用</text>
+    <text class="t" x="152.80" y="468.90" fill="#6c76a8" text-anchor="middle">獨</text>
+    <text class="t" x="167.20" y="468.90" fill="#6c76a8" text-anchor="middle">立</text>
+    <text class="t" x="181.60" y="468.90" fill="#6c76a8" text-anchor="middle">環</text>
+    <text class="t" x="196.00" y="468.90" fill="#6c76a8" text-anchor="middle">境</text>
+    <text class="t" x="210.40" y="468.90" fill="#6c76a8" text-anchor="middle">：</text>
+    <text class="t" x="224.80" y="468.90" fill="#6c76a8" text-anchor="middle">乾</text>
+    <text class="t" x="239.20" y="468.90" fill="#6c76a8" text-anchor="middle">淨</text>
+    <text class="t" x="253.60" y="468.90" fill="#6c76a8" text-anchor="middle">資</text>
+    <text class="t" x="268.00" y="468.90" fill="#6c76a8" text-anchor="middle">料</text>
+    <text class="t" x="282.40" y="468.90" fill="#6c76a8" text-anchor="middle">目</text>
+    <text class="t" x="296.80" y="468.90" fill="#6c76a8" text-anchor="middle">錄</text>
+    <text class="t" x="311.20" y="468.90" fill="#6c76a8" text-anchor="middle">、</text>
+    <text class="t" x="325.60" y="468.90" fill="#6c76a8" text-anchor="middle">獨</text>
+    <text class="t" x="340.00" y="468.90" fill="#6c76a8" text-anchor="middle">立</text>
+    <text class="t" x="354.40" y="468.90" fill="#6c76a8" text-anchor="middle">連</text>
+    <text class="t" x="368.80" y="468.90" fill="#6c76a8" text-anchor="middle">接</text>
+    <text class="t" x="383.20" y="468.90" fill="#6c76a8" text-anchor="middle">埠</text>
+    <text class="t" x="397.60" y="468.90" fill="#6c76a8" text-anchor="middle">、</text>
+    <text class="t" x="412.00" y="468.90" fill="#6c76a8" text-anchor="middle">瀏</text>
+    <text class="t" x="426.40" y="468.90" fill="#6c76a8" text-anchor="middle">覽</text>
+    <text class="t" x="440.80" y="468.90" fill="#6c76a8" text-anchor="middle">器</text>
+    <text class="t" x="455.20" y="468.90" fill="#6c76a8" xml:space="preserve">Cookie</text>
+    <text class="t" x="512.80" y="468.90" fill="#6c76a8" text-anchor="middle">依</text>
+    <text class="t" x="527.20" y="468.90" fill="#6c76a8" xml:space="preserve">localhost</text>
+    <text class="t" x="606.40" y="468.90" fill="#6c76a8" text-anchor="middle">隔</text>
+    <text class="t" x="620.80" y="468.90" fill="#6c76a8" text-anchor="middle">離</text>
+    <text class="t" x="635.20" y="468.90" fill="#6c76a8" text-anchor="middle">。</text>
+    <text class="t" x="649.60" y="468.90" fill="#6c76a8" text-anchor="middle">日</text>
+    <text class="t" x="664.00" y="468.90" fill="#6c76a8" text-anchor="middle">常</text>
+    <text class="t" x="678.40" y="468.90" fill="#6c76a8" text-anchor="middle">工</text>
+    <text class="t" x="692.80" y="468.90" fill="#6c76a8" text-anchor="middle">作</text>
+    <text class="t" x="707.20" y="468.90" fill="#6c76a8" text-anchor="middle">階</text>
+    <text class="t" x="721.60" y="468.90" fill="#6c76a8" text-anchor="middle">段</text>
+    <text class="t" x="736.00" y="468.90" fill="#6c76a8" text-anchor="middle">不</text>
+    <text class="t" x="750.40" y="468.90" fill="#6c76a8" text-anchor="middle">會</text>
+    <text class="t" x="764.80" y="468.90" fill="#6c76a8" text-anchor="middle">出</text>
+    <text class="t" x="779.20" y="468.90" fill="#6c76a8" text-anchor="middle">現</text>
+    <text class="t" x="793.60" y="468.90" fill="#6c76a8" text-anchor="middle">在</text>
+    <text class="t" x="808.00" y="468.90" fill="#6c76a8" text-anchor="middle">此</text>
+    <text class="t" x="822.40" y="468.90" fill="#6c76a8" text-anchor="middle">，</text>
+    <text class="t" x="836.80" y="468.90" fill="#6c76a8" text-anchor="middle">也</text>
+    <text class="t" x="851.20" y="468.90" fill="#6c76a8" text-anchor="middle">不</text>
+    <text class="t" x="865.60" y="468.90" fill="#6c76a8" text-anchor="middle">會</text>
+    <text class="t" x="880.00" y="468.90" fill="#6c76a8" text-anchor="middle">被</text>
+    <text class="t" x="894.40" y="468.90" fill="#6c76a8" text-anchor="middle">修</text>
+    <text class="t" x="908.80" y="468.90" fill="#6c76a8" text-anchor="middle">改</text>
+    <text class="t" x="923.20" y="468.90" fill="#6c76a8" text-anchor="middle">。</text>
+    <text class="t" x="66.40" y="488.50" fill="#c8d3f5" text-anchor="middle">核</text>
+    <text class="t" x="80.80" y="488.50" fill="#c8d3f5" text-anchor="middle">心</text>
+    <text class="t" x="95.20" y="488.50" fill="#c8d3f5" text-anchor="middle">也</text>
+    <text class="t" x="109.60" y="488.50" fill="#c8d3f5" text-anchor="middle">無</text>
+    <text class="t" x="124.00" y="488.50" fill="#c8d3f5" text-anchor="middle">法</text>
+    <text class="t" x="138.40" y="488.50" fill="#c8d3f5" text-anchor="middle">啟</text>
+    <text class="t" x="152.80" y="488.50" fill="#c8d3f5" text-anchor="middle">動</text>
+    <text class="t" x="167.20" y="488.50" fill="#c8d3f5" text-anchor="middle">？</text>
+    <text class="t" x="181.60" y="488.50" fill="#c8d3f5" text-anchor="middle">無</text>
+    <text class="t" x="196.00" y="488.50" fill="#c8d3f5" text-anchor="middle">需</text>
+    <text class="t" x="210.40" y="488.50" fill="#c8d3f5" text-anchor="middle">先</text>
+    <text class="t" x="224.80" y="488.50" fill="#c8d3f5" text-anchor="middle">開</text>
+    <text class="t" x="239.20" y="488.50" fill="#c8d3f5" text-anchor="middle">啟</text>
+    <text class="t" x="253.60" y="488.50" fill="#c8d3f5" xml:space="preserve">Harness</text>
+    <text class="t" x="311.20" y="488.50" fill="#c8d3f5" text-anchor="middle">：</text>
+    <text class="t b" x="318.40" y="488.50" fill="#7dcfff" xml:space="preserve">[g]</text>
+    <text class="t b" x="354.40" y="488.50" fill="#7dcfff" text-anchor="middle">進</text>
+    <text class="t b" x="368.80" y="488.50" fill="#7dcfff" text-anchor="middle">入</text>
+    <text class="t b" x="383.20" y="488.50" fill="#7dcfff" text-anchor="middle">版</text>
+    <text class="t b" x="397.60" y="488.50" fill="#7dcfff" text-anchor="middle">本</text>
+    <text class="t b" x="412.00" y="488.50" fill="#7dcfff" text-anchor="middle">管</text>
+    <text class="t b" x="426.40" y="488.50" fill="#7dcfff" text-anchor="middle">理</text>
+    <text class="t b" x="444.40" y="488.50" fill="#7dcfff" text-anchor="middle">→</text>
+    <text class="t" x="52.00" y="527.70" fill="#6c76a8" xml:space="preserve">[1-5]</text>
+    <text class="t" x="102.40" y="527.70" fill="#6c76a8" text-anchor="middle">分</text>
+    <text class="t" x="116.80" y="527.70" fill="#6c76a8" text-anchor="middle">頁</text>
+    <text class="t" x="138.40" y="527.70" fill="#6c76a8" xml:space="preserve">[o]</text>
+    <text class="t" x="174.40" y="527.70" fill="#6c76a8" text-anchor="middle">一</text>
+    <text class="t" x="188.80" y="527.70" fill="#6c76a8" text-anchor="middle">般</text>
+    <text class="t" x="203.20" y="527.70" fill="#6c76a8" xml:space="preserve">Web</text>
+    <text class="t" x="239.20" y="527.70" fill="#6c76a8" xml:space="preserve">[x]</text>
+    <text class="t" x="275.20" y="527.70" fill="#6c76a8" text-anchor="middle">停</text>
+    <text class="t" x="289.60" y="527.70" fill="#6c76a8" text-anchor="middle">後</text>
+    <text class="t" x="304.00" y="527.70" fill="#6c76a8" text-anchor="middle">端</text>
+    <text class="t" x="325.60" y="527.70" fill="#6c76a8" xml:space="preserve">[s]</text>
+    <text class="t" x="361.60" y="527.70" fill="#6c76a8" text-anchor="middle">安</text>
+    <text class="t" x="376.00" y="527.70" fill="#6c76a8" text-anchor="middle">全</text>
+    <text class="t" x="390.40" y="527.70" fill="#6c76a8" xml:space="preserve">Web</text>
+    <text class="t" x="426.40" y="527.70" fill="#6c76a8" xml:space="preserve">[k]</text>
+    <text class="t" x="462.40" y="527.70" fill="#6c76a8" text-anchor="middle">停</text>
+    <text class="t" x="476.80" y="527.70" fill="#6c76a8" text-anchor="middle">安</text>
+    <text class="t" x="491.20" y="527.70" fill="#6c76a8" text-anchor="middle">全</text>
+    <text class="t" x="512.80" y="527.70" fill="#6c76a8" xml:space="preserve">[m]</text>
+    <text class="t" x="548.80" y="527.70" fill="#6c76a8" text-anchor="middle">開</text>
+    <text class="t" x="563.20" y="527.70" fill="#6c76a8" text-anchor="middle">啟</text>
+    <text class="t" x="577.60" y="527.70" fill="#6c76a8" text-anchor="middle">方</text>
+    <text class="t" x="592.00" y="527.70" fill="#6c76a8" text-anchor="middle">式</text>
+    <text class="t" x="613.60" y="527.70" fill="#6c76a8" xml:space="preserve">[t] dsh-tui</text>
+    <text class="t" x="707.20" y="527.70" fill="#6c76a8" xml:space="preserve">[u] TUI</text>
+    <text class="t" x="772.00" y="527.70" fill="#6c76a8" text-anchor="middle">安</text>
+    <text class="t" x="786.40" y="527.70" fill="#6c76a8" text-anchor="middle">全</text>
+    <text class="t" x="808.00" y="527.70" fill="#6c76a8" xml:space="preserve">[D]</text>
+    <text class="t" x="844.00" y="527.70" fill="#6c76a8" text-anchor="middle">診</text>
+    <text class="t" x="858.40" y="527.70" fill="#6c76a8" text-anchor="middle">斷</text>
+    <text class="t" x="880.00" y="527.70" fill="#6c76a8" xml:space="preserve">[j] TUI</text>
+    <text class="t" x="944.80" y="527.70" fill="#6c76a8" text-anchor="middle">管</text>
+    <text class="t" x="959.20" y="527.70" fill="#6c76a8" text-anchor="middle">理</text>
+    <text class="t" x="980.80" y="527.70" fill="#6c76a8" xml:space="preserve">[L]</text>
+    <text class="t" x="1016.80" y="527.70" fill="#6c76a8" text-anchor="middle">語</text>
+    <text class="t" x="1031.20" y="527.70" fill="#6c76a8" text-anchor="middle">言</text>
+    <text class="t" x="1052.80" y="527.70" fill="#6c76a8" xml:space="preserve">[R]</text>
+    <text class="t" x="1088.80" y="527.70" fill="#6c76a8" text-anchor="middle">重</text>
+    <text class="t" x="1103.20" y="527.70" fill="#6c76a8" text-anchor="middle">整</text>
+    <text class="t" x="1124.80" y="527.70" fill="#6c76a8" xml:space="preserve">[q]</text>
+    <text class="t" x="1160.80" y="527.70" fill="#6c76a8" text-anchor="middle">結</text>
+    <text class="t" x="1175.20" y="527.70" fill="#6c76a8" text-anchor="middle">束</text>
+  </g>
+</svg>

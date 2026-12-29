@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1242" height="577" viewBox="0 0 1242 577" role="img" aria-label="DeepSeek Harness Manager (English)">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="50%" stop-color="#131c36"/>
+      <stop offset="100%" stop-color="#1b1636"/>
+    </linearGradient>
+    <radialGradient id="glow-a" cx="18%" cy="15%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-b" cx="85%" cy="85%" r="55%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="win-shadow" x="-8%" y="-8%" width="116%" height="120%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#04060d" flood-opacity="0.62"/>
+    </filter>
+    <clipPath id="win-clip">
+      <rect x="34.0" y="30.0" width="1173.6" height="516.8" rx="12" ry="12"/>
+    </clipPath>
+  </defs>
+  <style>
+    .t { font-family: 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Fira Code', 'DejaVu Sans Mono', 'Ubuntu Mono', monospace; font-size: 12.0px; }
+    .b { font-weight: 700; }
+    .c { font-family: 'JetBrains Mono', 'Cascadia Mono', 'SF Mono', 'Fira Code', 'DejaVu Sans Mono', 'Ubuntu Mono', monospace; font-size: 12.5px; }
+  </style>
+  <rect width="1242" height="577" rx="16" ry="16" fill="url(#bg-grad)"/>
+  <rect width="1242" height="577" rx="16" ry="16" fill="url(#glow-a)"/>
+  <rect width="1242" height="577" rx="16" ry="16" fill="url(#glow-b)"/>
+  <rect x="34.0" y="30.0" width="1173.6" height="516.8" rx="12" ry="12" fill="#161822" filter="url(#win-shadow)"/>
+  <g clip-path="url(#win-clip)">
+    <rect x="34.0" y="30.0" width="1173.6" height="516.8" fill="#161822"/>
+    <rect x="34.0" y="30.0" width="1173.6" height="38.0" fill="#1e2130"/>
+    <line x1="34.0" y1="68.0" x2="1207.6" y2="68.0" stroke="#2d324a" stroke-width="1"/>
+    <circle cx="56.0" cy="49.0" r="6" fill="#ff5f56"/>
+    <circle cx="76.0" cy="49.0" r="6" fill="#ffbd2e"/>
+    <circle cx="96.0" cy="49.0" r="6" fill="#27c93f"/>
+    <text class="c b" x="620.8" y="53.5" fill="#a9b1d6" text-anchor="middle">dshm --lang en</text>
+    <rect x="1121.6" y="39.0" width="72.0" height="20" rx="10" fill="#292e42" stroke="#414868" stroke-width="1"/>
+    <text class="c" x="1157.6" y="53.0" fill="#bb9af7" text-anchor="middle">English</text>
+  </g>
+  <rect x="34.0" y="30.0" width="1173.6" height="516.8" rx="12" ry="12" fill="none" stroke="#343b58" stroke-width="1.2"/>
+  <g>
+    <line x1="390.40" y1="91.80" x2="1182.40" y2="91.80" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="131.00" x2="1182.40" y2="131.00" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="167.20" y1="150.60" x2="1182.40" y2="150.60" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="59.20" y1="189.80" x2="1182.40" y2="189.80" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="282.40" y1="209.40" x2="1182.40" y2="209.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="268.20" x2="1182.40" y2="268.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="160.00" y1="287.80" x2="613.60" y2="287.80" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="800.80" y1="287.80" x2="1182.40" y2="287.80" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="425.00" x2="613.60" y2="425.00" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="628.00" y1="425.00" x2="1182.40" y2="425.00" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="444.60" x2="1182.40" y2="444.60" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="59.20" y1="503.40" x2="1182.40" y2="503.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="101.60" x2="55.60" y2="121.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="160.40" x2="55.60" y2="180.00" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="55.60" y1="219.20" x2="55.60" y2="258.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="297.60" x2="55.60" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="55.60" y1="454.40" x2="55.60" y2="493.60" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="617.20" y1="297.60" x2="617.20" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="624.40" y1="297.60" x2="624.40" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="101.60" x2="1186.00" y2="121.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="160.40" x2="1186.00" y2="180.00" stroke="#9ece6a" stroke-width="1.25"/>
+    <line x1="1186.00" y1="219.20" x2="1186.00" y2="258.40" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="297.60" x2="1186.00" y2="415.20" stroke="#c8d3f5" stroke-width="1.25"/>
+    <line x1="1186.00" y1="454.40" x2="1186.00" y2="493.60" stroke="#c8d3f5" stroke-width="1.25"/>
+    <path d="M 59.20 91.80 L 58.60 91.80 Q 55.60 91.80 55.60 94.80 L 55.60 101.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 91.80 L 1183.00 91.80 Q 1186.00 91.80 1186.00 94.80 L 1186.00 101.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 121.20 L 55.60 128.00 Q 55.60 131.00 58.60 131.00 L 59.20 131.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 121.20 L 1186.00 128.00 Q 1186.00 131.00 1183.00 131.00 L 1182.40 131.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 150.60 L 58.60 150.60 Q 55.60 150.60 55.60 153.60 L 55.60 160.40" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 150.60 L 1183.00 150.60 Q 1186.00 150.60 1186.00 153.60 L 1186.00 160.40" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 180.00 L 55.60 186.80 Q 55.60 189.80 58.60 189.80 L 59.20 189.80" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 180.00 L 1186.00 186.80 Q 1186.00 189.80 1183.00 189.80 L 1182.40 189.80" fill="none" stroke="#9ece6a" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 209.40 L 58.60 209.40 Q 55.60 209.40 55.60 212.40 L 55.60 219.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 209.40 L 1183.00 209.40 Q 1186.00 209.40 1186.00 212.40 L 1186.00 219.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 258.40 L 55.60 265.20 Q 55.60 268.20 58.60 268.20 L 59.20 268.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 258.40 L 1186.00 265.20 Q 1186.00 268.20 1183.00 268.20 L 1182.40 268.20" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 287.80 L 58.60 287.80 Q 55.60 287.80 55.60 290.80 L 55.60 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 613.60 287.80 L 614.20 287.80 Q 617.20 287.80 617.20 290.80 L 617.20 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 628.00 287.80 L 627.40 287.80 Q 624.40 287.80 624.40 290.80 L 624.40 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 287.80 L 1183.00 287.80 Q 1186.00 287.80 1186.00 290.80 L 1186.00 297.60" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 415.20 L 55.60 422.00 Q 55.60 425.00 58.60 425.00 L 59.20 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 617.20 415.20 L 617.20 422.00 Q 617.20 425.00 614.20 425.00 L 613.60 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 624.40 415.20 L 624.40 422.00 Q 624.40 425.00 627.40 425.00 L 628.00 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 415.20 L 1186.00 422.00 Q 1186.00 425.00 1183.00 425.00 L 1182.40 425.00" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 59.20 444.60 L 58.60 444.60 Q 55.60 444.60 55.60 447.60 L 55.60 454.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1182.40 444.60 L 1183.00 444.60 Q 1186.00 444.60 1186.00 447.60 L 1186.00 454.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 55.60 493.60 L 55.60 500.40 Q 55.60 503.40 58.60 503.40 L 59.20 503.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M 1186.00 493.60 L 1186.00 500.40 Q 1186.00 503.40 1183.00 503.40 L 1182.40 503.40" fill="none" stroke="#c8d3f5" stroke-width="1.25" stroke-linecap="round"/>
+  </g>
+  <g>
+    <line x1="66.40" y1="119.20" x2="124.00" y2="119.20" stroke="#7dcfff" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+  <g>
+    <text class="t" x="66.40" y="96.50" fill="#c8d3f5" xml:space="preserve">DeepSeek Harness</text>
+    <text class="t" x="192.40" y="96.50" fill="#c8d3f5" text-anchor="middle">·</text>
+    <text class="t" x="203.20" y="96.50" fill="#c8d3f5" xml:space="preserve">dshm [RUST TUI + WEB/TUI]</text>
+    <text class="t b" x="66.40" y="116.10" fill="#7dcfff" xml:space="preserve">1 Launch</text>
+    <text class="t" x="138.40" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="160.00" y="116.10" fill="#a9b1d6" xml:space="preserve">2 Kernel</text>
+    <text class="t" x="232.00" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="253.60" y="116.10" fill="#a9b1d6" xml:space="preserve">3 dsh-tui</text>
+    <text class="t" x="332.80" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="354.40" y="116.10" fill="#a9b1d6" xml:space="preserve">4 Plugins &amp; Config</text>
+    <text class="t" x="498.40" y="116.10" fill="#6c76a8" xml:space="preserve">|</text>
+    <text class="t" x="520.00" y="116.10" fill="#a9b1d6" xml:space="preserve">5 Logs</text>
+    <text class="t" x="973.60" y="116.10" fill="#bb9af7" xml:space="preserve">[L EN]</text>
+    <text class="t" x="1031.20" y="116.10" fill="#7dcfff" xml:space="preserve">[R Refresh]</text>
+    <text class="t" x="1124.80" y="116.10" fill="#a9b1d6" xml:space="preserve">[q Quit]</text>
+    <text class="t" x="66.40" y="155.30" fill="#9ece6a" xml:space="preserve">Status</text>
+    <text class="t" x="120.40" y="155.30" fill="#9ece6a" text-anchor="middle">·</text>
+    <text class="t" x="131.20" y="155.30" fill="#9ece6a" xml:space="preserve">Done</text>
+    <text class="t" x="59.20" y="174.90" fill="#9ece6a" xml:space="preserve">Opened Normal mode in WebView window</text>
+    <text class="t" x="329.20" y="174.90" fill="#9ece6a" text-anchor="middle">·</text>
+    <text class="t" x="340.00" y="174.90" fill="#9ece6a" xml:space="preserve">0.3.0-rc.1 (http://127.0.0.1:3080/?token=[REDACTED]).</text>
+    <text class="t" x="66.40" y="214.10" fill="#c8d3f5" xml:space="preserve">Launch &amp; Frontends</text>
+    <text class="t" x="206.80" y="214.10" fill="#c8d3f5" text-anchor="middle">·</text>
+    <text class="t" x="217.60" y="214.10" fill="#c8d3f5" xml:space="preserve">Overview</text>
+    <text class="t" x="59.20" y="233.70" fill="#6c76a8" xml:space="preserve">Kernel:</text>
+    <text class="t b" x="116.80" y="233.70" fill="#c8d3f5" xml:space="preserve">0.3.0-rc.1</text>
+    <text class="t" x="203.20" y="233.70" fill="#9ece6a" xml:space="preserve">[Web: Running]</text>
+    <text class="t" x="318.40" y="233.70" fill="#6c76a8" xml:space="preserve">[Safe: Stopped]</text>
+    <text class="t" x="59.20" y="253.30" fill="#6c76a8" xml:space="preserve">dsh-tui:</text>
+    <text class="t b" x="124.00" y="253.30" fill="#c8d3f5" xml:space="preserve">0.21.1</text>
+    <text class="t" x="174.40" y="253.30" fill="#9ece6a" xml:space="preserve">[Aligned]</text>
+    <text class="t b" x="246.40" y="253.30" fill="#9ece6a" xml:space="preserve">[Compat:Match]</text>
+    <text class="t" x="368.80" y="253.30" fill="#6c76a8" xml:space="preserve">Shared:</text>
+    <text class="t" x="426.40" y="253.30" fill="#9ece6a" xml:space="preserve">Unified</text>
+    <text class="t" x="66.40" y="292.50" fill="#c8d3f5" xml:space="preserve">Web Frontend</text>
+    <text class="t" x="635.20" y="292.50" fill="#c8d3f5" xml:space="preserve">TUI Frontend (dsh-tui)</text>
+    <text class="t" x="59.20" y="312.10" fill="#c8d3f5" xml:space="preserve">Normal mode loads daily plugins, sessions, and config; safe mode skips</text>
+    <text class="t" x="628.00" y="312.10" fill="#c8d3f5" xml:space="preserve">Foreground handoff: restores terminal for dsh-tui and automatically returns</text>
+    <text class="t" x="59.20" y="331.70" fill="#c8d3f5" xml:space="preserve">third-party plugins with an isolated DSH_HOME.</text>
+    <text class="t" x="628.00" y="331.70" fill="#c8d3f5" xml:space="preserve">here with its exit code.</text>
+    <text class="t b" x="59.20" y="370.90" fill="#7dcfff" xml:space="preserve">[o] Normal Web</text>
+    <text class="t" x="181.60" y="370.90" fill="#e0af68" xml:space="preserve">[x] Stop Web</text>
+    <text class="t b" x="59.20" y="390.50" fill="#7dcfff" xml:space="preserve">[s] Safe Web</text>
+    <text class="t" x="167.20" y="390.50" fill="#6c76a8" xml:space="preserve">[k] Stop Safe</text>
+    <text class="t b" x="628.00" y="390.50" fill="#7dcfff" xml:space="preserve">[t] Launch dsh-tui</text>
+    <text class="t b" x="779.20" y="390.50" fill="#7dcfff" xml:space="preserve">[u] Safe TUI</text>
+    <text class="t" x="59.20" y="410.10" fill="#bb9af7" xml:space="preserve">[m] Open mode: Auto</text>
+    <text class="t" x="628.00" y="410.10" fill="#7dcfff" xml:space="preserve">[D] Doctor</text>
+    <text class="t" x="721.60" y="410.10" fill="#7dcfff" xml:space="preserve">[j] Manage dsh-tui</text>
+    <text class="t" x="862.00" y="410.10" fill="#7dcfff" text-anchor="middle">→</text>
+    <text class="t" x="59.20" y="468.90" fill="#6c76a8" xml:space="preserve">Safe mode runs in an isolated environment: clean data dir, separate port, and localhost cookie isolation. Daily sessions are untouched.</text>
+    <text class="t" x="59.20" y="488.50" fill="#c8d3f5" xml:space="preserve">Kernel won&#39;t start? Manage it directly:</text>
+    <text class="t b" x="347.20" y="488.50" fill="#7dcfff" xml:space="preserve">[g] Kernel Versions</text>
+    <text class="t b" x="494.80" y="488.50" fill="#7dcfff" text-anchor="middle">→</text>
+    <text class="t" x="52.00" y="527.70" fill="#6c76a8" xml:space="preserve">[1-5] Tabs</text>
+    <text class="t" x="138.40" y="527.70" fill="#6c76a8" xml:space="preserve">[o] Normal Web</text>
+    <text class="t" x="253.60" y="527.70" fill="#6c76a8" xml:space="preserve">[x] Stop</text>
+    <text class="t" x="325.60" y="527.70" fill="#6c76a8" xml:space="preserve">[s] Safe Web</text>
+    <text class="t" x="426.40" y="527.70" fill="#6c76a8" xml:space="preserve">[k] Stop Safe</text>
+    <text class="t" x="534.40" y="527.70" fill="#6c76a8" xml:space="preserve">[m] Mode</text>
+    <text class="t" x="606.40" y="527.70" fill="#6c76a8" xml:space="preserve">[t] dsh-tui</text>
+    <text class="t" x="700.00" y="527.70" fill="#6c76a8" xml:space="preserve">[u] Safe TUI</text>
+    <text class="t" x="800.80" y="527.70" fill="#6c76a8" xml:space="preserve">[D] Doctor</text>
+    <text class="t" x="887.20" y="527.70" fill="#6c76a8" xml:space="preserve">[j] TUI</text>
+    <text class="t" x="952.00" y="527.70" fill="#6c76a8" xml:space="preserve">[L] Lang</text>
+    <text class="t" x="1024.00" y="527.70" fill="#6c76a8" xml:space="preserve">[R] Refresh</text>
+    <text class="t" x="1117.60" y="527.70" fill="#6c76a8" xml:space="preserve">[q] Quit</text>
+  </g>
+</svg>

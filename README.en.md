@@ -9,6 +9,21 @@ A **pure Rust** terminal manager and **Web + TUI dual-frontend** launcher for De
 - Launch the **TUI frontend** by handing over the terminal foreground to `dsh-tui` and returning to the manager on exit;
 - Launch even when the kernel is missing or broken, acting as a recovery console.
 
+![DeepSeek Harness Manager (English UI)](docs/screenshots/dshm-en.svg)
+
+<details>
+<summary>Preview other languages (简体中文 / 繁體中文)</summary>
+
+#### 简体中文 (`--lang zh-CN`)
+
+![DeepSeek Harness Manager (Simplified Chinese UI)](docs/screenshots/dshm-zh-CN.svg)
+
+#### 繁體中文 (`--lang zh-TW`)
+
+![DeepSeek Harness Manager (Traditional Chinese UI)](docs/screenshots/dshm-zh-TW.svg)
+
+</details>
+
 All maintenance logic runs in-process in Rust (`dsh-core`) with **no Tauri, Python, or Harness HTTP management API dependency**. Installing kernels requires Node.js and npm; installing plugins requires pnpm.
 
 ## Supported Languages

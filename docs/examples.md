@@ -22,6 +22,8 @@
 
 ## 1. 启动与安全模式
 
+![dshm 启动与前端界面](screenshots/dshm-zh-CN.svg)
+
 打开 `dshm` 后默认停在页签 **1 启动与前端**。先查看当前内核、普通 / 安全后端状态，以及 dsh-tui 与共享配置摘要。
 
 - 日常使用 Web：按 `o`（或点击普通 Web 卡片）打开普通模式。
@@ -114,6 +116,12 @@
 
 以上操作都会弹出二次确认，并在原文件旁生成 `.bak-<时间戳>` 备份。dshm 内置安全模式使用隔离 `DSH_HOME`，不受整合 / 拆回影响。
 
-## 历史界面快照
+## 界面截图与历史快照
 
-`docs/screenshots/` 中的 PNG 来自已移除的桌面管理界面，仅保留作历史对照。当前操作以本文的 `dshm` 五页签步骤为准；这些图片不再对应当前终端界面，仓库也不再提供生成它们的 HTML / WebKit 截图脚本。
+当前 `dshm` 终端界面的三语 SVG 截图（`docs/screenshots/dshm-zh-CN.svg`、`dshm-zh-TW.svg`、`dshm-en.svg`）直接由 `ratatui` 真实渲染输出生成，可随时通过以下命令复现：
+
+```sh
+cargo run -p dsh-manager --example render_screenshots --locked
+```
+
+`docs/screenshots/` 中编号 `01`–`10` 的 PNG 来自已移除的旧版桌面管理界面，仅保留作历史对照。

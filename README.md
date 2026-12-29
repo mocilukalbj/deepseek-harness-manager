@@ -9,6 +9,21 @@ DeepSeek Harness 的**纯 Rust** 终端管理器与 **Web + TUI 组合前端**�
 - 启动 **TUI 前端**：把终端完整交接给 `dsh-tui` 前台运行，退出后自动返回管理界面；
 - 在内核缺失或损坏时照常打开，作为恢复入口。
 
+![DeepSeek Harness Manager（简体中文界面）](docs/screenshots/dshm-zh-CN.svg)
+
+<details>
+<summary>预览其他语言界面（繁體中文 / English）</summary>
+
+#### 繁體中文（`--lang zh-TW`）
+
+![DeepSeek Harness Manager（繁體中文介面）](docs/screenshots/dshm-zh-TW.svg)
+
+#### English（`--lang en`）
+
+![DeepSeek Harness Manager (English UI)](docs/screenshots/dshm-en.svg)
+
+</details>
+
 管理逻辑全部在进程内由 Rust 完成（`dsh-core`），**不依赖 Tauri、Python 或 Harness 的 HTTP 管理 API**。构建需要 Rust stable；安装内核需要 Node.js 与 npm，安装插件需要 pnpm；`dsh-tui` 前端另需其自身运行环境（见 [dsh-tui 管理](#dsh-tui-管理)）。
 
 > 历史说明：仓库早期包含 Tauri 桌面外壳与 Python 维护脚本，现已移除。当前界面以 `dshm` 终端五页签为准；操作示例见 [docs/examples.md](docs/examples.md)。

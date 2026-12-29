@@ -9,6 +9,21 @@ DeepSeek Harness 的**純 Rust** 終端管理器與 **Web + TUI 組合前端**�
 - 啟動 **TUI 前端**：將終端完整交接給 `dsh-tui` 前景執行，結束後自動返回管理介面；
 - 在核心缺失或損壞時照常開啟，作為復原入口。
 
+![DeepSeek Harness Manager（繁體中文介面）](docs/screenshots/dshm-zh-TW.svg)
+
+<details>
+<summary>預覽其他語言介面（简体中文 / English）</summary>
+
+#### 简体中文（`--lang zh-CN`）
+
+![DeepSeek Harness Manager（简体中文界面）](docs/screenshots/dshm-zh-CN.svg)
+
+#### English（`--lang en`）
+
+![DeepSeek Harness Manager (English UI)](docs/screenshots/dshm-en.svg)
+
+</details>
+
 管理邏輯全部在處理程序內由 Rust 完成（`dsh-core`），**不依賴 Tauri、Python 或 Harness 的 HTTP 管理 API**。安裝核心需要 Node.js 與 npm，安裝外掛需要 pnpm。
 
 ## 多語言支援
