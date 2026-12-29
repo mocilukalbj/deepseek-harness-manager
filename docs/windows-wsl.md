@@ -74,7 +74,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-DSH.ps1 -BuildWebVie
 
 ## 验证状态
 
-初版 Tauri 外壳曾在 Windows＋Ubuntu-24.04、Harness 0.1.5-rc.2 上验证构建与 WebUI 流程（历史快照见 `docs/examples.md`）。当前纯 Rust `dshm`、安全模式、版本管理与 dsh-tui 管理在 Linux 上验证；Windows＋WSL 路径尚未实机复测。
+当前纯 Rust `dshm`、安全模式、版本管理与 dsh-tui 管理在 Linux 上验证；Windows＋WSL 路径尚未实机复测。操作步骤见 [docs/examples.md](examples.md)，终端键位见 [docs/dshm.md](dshm.md)。
 
 ```sh
 cargo test --workspace --locked

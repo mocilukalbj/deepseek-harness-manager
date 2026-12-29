@@ -30,7 +30,7 @@
 
 | 模式 | 行为 |
 | --- | --- |
-| `browser`（默认） | 参数数组直调：Linux `xdg-open`；WSL 优先 `wslview`，缺失时 `/mnt/c/Windows/System32/cmd.exe /c start "" "<url>"`；macOS `open`；Windows `cmd.exe /c start`。绝不拼接 shell 字符串 |
+| `browser`（默认） | 参数数组直调：Linux `xdg-open`；WSL 优先 `wslview`，缺失时 `/mnt/c/Windows/System32/rundll32.exe url.dll,FileProtocolHandler <url>`；macOS `open`；Windows `rundll32.exe url.dll,FileProtocolHandler`。绝不拼接 shell 字符串 |
 | `webview` | 复用 `dsh-webview` stdin JSON 协议打开原生窗口；未找到窗口程序时报错并提示构建 |
 | `auto` | 存在 `dsh-webview` 则用窗口，否则回退浏览器 |
 

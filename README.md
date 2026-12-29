@@ -7,9 +7,24 @@ DeepSeek Harness 的**纯 Rust** 终端管理器与 **Web + TUI 组合前端**�
 - 启动 **TUI 前端**：把终端完整交接给 `dsh-tui` 前台运行，退出后自动返回管理界面；
 - 在内核缺失或损坏时照常打开，作为恢复入口。
 
-管理逻辑全部在进程内由 Rust 完成（`dsh-core`），**不依赖 Tauri、Python 或 Harness 的 HTTP 管理 API**。安装内核需要 Node.js 与 npm，安装插件需要 pnpm；`dsh-tui` 前端另需其自身运行环境（见 [dsh-tui 管理](#dsh-tui-管理)）。
+管理逻辑全部在进程内由 Rust 完成（`dsh-core`），**不依赖 Tauri、Python 或 Harness 的 HTTP 管理 API**。构建需要 Rust stable；安装内核需要 Node.js 与 npm，安装插件需要 pnpm；`dsh-tui` 前端另需其自身运行环境（见 [dsh-tui 管理](#dsh-tui-管理)）。
 
-> 历史说明：仓库早期包含 Tauri 桌面外壳与 Python 维护脚本，现已移除。`docs/examples.md` 中的截图为旧版桌面外壳界面快照，仅作历史参考；当前界面以 `dshm` 终端五页签为准。
+> 历史说明：仓库早期包含 Tauri 桌面外壳与 Python 维护脚本，现已移除。当前界面以 `dshm` 终端五页签为准；操作示例见 [docs/examples.md](docs/examples.md)。
+
+## 仓库结构
+
+```
+crates/dsh-core      进程内维护引擎（内核 / 插件 / dsh-tui / 共享配置）
+crates/dsh-manager   终端管理界面，二进制名 dshm（ratatui + crossterm）
+crates/dsh-webview   可选的 tao + wry 窗口壳，默认浏览器路径不需要
+Start-DSHM.sh        Linux / WSL / macOS 启动器
+Start-DSH.sh         转发到 Start-DSHM.sh
+Start-DSH.ps1        Windows + WSL 启动器
+backend.example.json / backend.wsl.example.json
+docs/                终端界面、Windows＋WSL、操作示例与内核 peer 记录
+```
+
+默认工作区成员为 `dsh-core` 与 `dsh-manager`；`dsh-webview` 需显式构建。
 
 ## 快速开始
 
@@ -65,7 +80,7 @@ Windows + WSL 使用 `Start-DSH.ps1`（参数 `-Normal`、`-Safe`、`-Manage`、
 
 ## Web 前端打开策略
 
-- **browser（默认）**：直接以**参数数组**调用系统打开命令——Linux `xdg-open`、WSL 优先 `wslview`（缺失时 `cmd.exe /c start`）、macOS `open`、Windows `cmd.exe /c start`。绝不拼接 shell 字符串；认证 URL 先经本机回环 / 端口 / token 校验。
+- **browser（默认）**：直接以**参数数组**调用系统打开命令——Linux `xdg-open`、WSL 优先 `wslview`（缺失时 `/mnt/c/Windows/System32/rundll32.exe url.dll,FileProtocolHandler`）、macOS `open`、Windows `rundll32.exe url.dll,FileProtocolHandler`。绝不拼接 shell 字符串；认证 URL 先经本机回环 / 端口 / token 校验。
 - **webview**：复用可选的 `dsh-webview` 极薄窗口壳（`tao + wry`，stdin 单行 JSON 控制，token 不进命令行参数，端口导航锁，普通 / 安全模式独立 Cookie 目录）。
 - **auto**：存在 `dsh-webview` 则用窗口，否则回退浏览器。
 
@@ -131,7 +146,7 @@ pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码
 
 ## 安全模式（Web）
 
-安全模式在另一端口、独立全新 `DSH_HOME` 中启动，仅声明随内核交付的官方 bundle（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`）：不加载第三方插件、日常 profile、用户覆盖 patch、快照与项目 `.env`。每次启动创建干净目录，不复制会话、密钥或模型配置；日常数据不会被修改。安全目录保留在 `management_home/safe-runs/`，停止只结束外壳记录且身份仍匹配的进程。安全进程不随管理窗口关闭而退出，可再次打开管理页停止。
+安全模式在另一端口、独立全新 `DSH_HOME` 中启动，仅声明随内核交付的官方 bundle（`@deepseek-ai/dsh-base`、`@deepseek-ai/dsh-web-app`）：不加载第三方插件、日常 profile、用户覆盖 patch、快照与项目 `.env`。每次启动创建干净目录，不复制会话、密钥或模型配置；日常数据不会被修改。安全目录保留在 `management_home/safe-runs/`，停止只结束管理器记录且身份仍匹配的进程。安全进程不随 `dshm` 退出而停止，可再次打开管理界面后停止。
 
 安全模式隔离的是启动配置与第三方插件，不是操作系统级沙箱，也不能修复损坏的内核本身——后者用页签 2 的版本管理。`dsh-tui` 的安全模式（`--safe-tui` / `[u]`）同样使用隔离 `DSH_HOME`，只提供只读诊断、插件清单与修复指引（`dsh-tui safe`）。
 
@@ -144,7 +159,8 @@ pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码
   "home": "/home/alice",
   "port": 3080,
   "safe_port": 3081,
-  "journal_unit": "dsh-web.service"
+  "journal_unit": "dsh-web.service",
+  "web_open_mode": "browser"
 }
 ```
 
@@ -157,10 +173,11 @@ pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码
 | `launcher` | 可选，启动脚本（支持 `start` / `stop`），相对路径以 `home` 为基准 |
 | `log_glob` | 可选，发现普通后端认证 URL 的日志路径或 glob |
 | `dsh_home` | 可选，默认 `home/.dsh`；应与普通服务实际数据目录一致 |
-| `management_home` | 可选，默认 `home/.local/share/dsh-tauri` |
+| `management_home` | 可选，默认 `home/.local/share/dsh-tauri`（沿用既有数据目录名） |
 | `core_executable` | 可选，可管理的 `dsh` 符号链接绝对路径 |
 | `tui_executable` | 可选，可管理的 `dsh-tui` 启动器路径 |
 | `webview_exe` | 可选，`dsh-webview(.exe)` 路径（亦可用 `DSH_WEBVIEW_EXE` / `--webview-exe`） |
+| `web_open_mode` | 可选，`browser`（默认）\| `webview` \| `auto`；CLI `--open-mode` 优先 |
 | `distribution` / `user` | Windows + WSL 必填 |
 
 配置 `journal_unit` 时优先使用该服务；普通后端已运行但没有停止方式时，版本管理拒绝修改安装；端口被未知进程占用时不强行接管。服务使用自定义 `DSH_HOME` 时需同步设置 `dsh_home`。
@@ -168,7 +185,7 @@ pnpm 失败会显示日志并保持后端停止；管理器等待真实退出码
 ## 管理边界与日志
 
 - 维护能力只存在于本地 `dshm` 进程；Web / WebView 前端无维护权限，不能调用安装、卸载或进程控制。
-- 后端窗口只允许导航到自己的本机端口；认证 token 不进入命令行参数、不返回管理页面，展示一律脱敏。
+- 可选 `dsh-webview` 窗口只允许导航到自己的本机端口；认证 token 不进入命令行参数、不返回管理界面，展示一律脱敏。
 - 包名、精确版本、profile 路径均有输入校验；包管理器与浏览器打开均使用参数数组，不拼接 shell 命令。
 - 安全后端用记录的进程身份避免误杀复用 PID 的无关进程；卸载有目录结构 / 重定向 / 用户数据守卫。
 - 管理日志位于 `management_home/maintenance.log`；页签 5 展示有界尾部并隐藏 token。
@@ -189,4 +206,4 @@ cargo build -p dsh-webview --release --locked   # 可选窗口外壳
 
 测试覆盖：五页签 80x24 / 140x42 渲染与模态遮罩、无内核管理、dsh-tui 版本查询 / 对齐 / 诊断 / 卸载确认、共享配置整合 / 漂移合并 / 拆回确认、浏览器安全模式 localhost 改写与 token 脱敏、TTY 交接顺序与失败恢复、鼠标点击 / 滚轮回归、过期响应丢弃、干净环境隔离、越界 profile 拒绝、官方组件保护、下载失败保留当前内核、原子切换、进程身份与单操作锁。
 
-更多细节：[dshm 终端界面](docs/dshm.md) · [Windows＋WSL](docs/windows-wsl.md) · [内核 peer 声明快照](docs/kernel-0.3.0-rc.1-peer-dependencies.md)
+更多细节：[dshm 终端界面](docs/dshm.md) · [操作示例](docs/examples.md) · [Windows＋WSL](docs/windows-wsl.md) · [内核 peer 声明快照](docs/kernel-0.3.0-rc.1-peer-dependencies.md)

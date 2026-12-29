@@ -1,21 +1,23 @@
 # 内核更新到 0.3.0-rc.1 失败：peer 依赖未被安装（manager 安装策略问题）
 
-> **同步状态（Rust 版）**：`crates/dsh-core/src/maintenance.rs` 的 `normalize_core`
-> 已同步本文所述修复——收集内核及 `@deepseek-ai/dsh-*` 包声明的非 optional
-> `@deepseek-ai/*` peer，顶层缺失时补为 stage 直接依赖（`dsh`/`dsh-*` 固定到
-> 内核版本，其余范围不一致时拒绝切换），并在 dedupe 后 best-effort 执行
-> `npm install-scripts approve --all` + `rebuild`。Rust 与 Python 两份逻辑保持一致。
+> **当前实现**：仓库已改为纯 Rust 的 `dshm` 终端管理器。内核安装由
+> `crates/dsh-core/src/maintenance.rs` 的 `normalize_core` 执行本文所述修复——
+> 收集内核及 `@deepseek-ai/dsh-*` 包声明的非 optional `@deepseek-ai/*` peer，
+> 顶层缺失时补为 stage 直接依赖（`dsh`/`dsh-*` 固定到内核版本，其余范围不一致时
+> 拒绝切换），并在 dedupe 后 best-effort 执行 `npm install-scripts approve --all`
+> + `rebuild`。早期 Tauri 外壳与 `scripts/maintenance.py` 已移除；下文保留
+> 2026-12-12 当时的排查记录。
 
 - 日期：2026-12-12
-- 环境：Fedora 45，系统 Node v22.23.4 / npm 10.9.9；管理端为本仓库 `scripts/maintenance.py`（Tauri 外壳通过 `src/main.rs` 调用）
-- 结论：**主要是 manager（dsh-wsl-tauri）的问题**，上游 deepseek-harness 0.3.0-rc.1 的 peer 打包方式是诱因，Node 版本不是本次启动失败的直接原因。
+- 环境：Fedora 45，系统 Node v22.23.4 / npm 10.9.9；当时管理端为本仓库 `scripts/maintenance.py`（Tauri 外壳通过 `src/main.rs` 调用）
+- 结论：**主要是当时 manager（dsh-wsl-tauri）的问题**，上游 deepseek-harness 0.3.0-rc.1 的 peer 打包方式是诱因，Node 版本不是本次启动失败的直接原因。
 
 ## TL;DR
 
 - 现象：从界面更新内核 0.2.2-rc.5 → 0.3.0-rc.1（npm `next`），三次尝试都在 `normalize_core` 的 `dedupe` 之后停住，候选内核被丢弃，已装内核不变。
 - 根因：安装全程使用 `--legacy-peer-deps`，npm 不会自动安装 peer 依赖。而 rc.1 里一批包是**只以 peer 形式声明、但运行时静态 import** 的包，导致 `--version` 和启动时 `ERR_MODULE_NOT_FOUND`。
 - 修复：`normalize_core` 收集内核包声明的非 optional `@deepseek-ai/*` peer，缺失的补成 stage 的直接依赖（`dsh-*` 固定到内核版本，其余用一致声明的范围）；另对 npm ≥ 11 被拦的安装脚本做 best-effort 的 `install-scripts approve --all` + `rebuild`。
-- 结果：本机已更新成功并验证（见下）。Rust 版 `crates/dsh-core/src/maintenance.rs` 的 `normalize_core`（约第 1639 行）是同一套逻辑，需要同步修复。
+- 结果：本机已更新成功并验证（见下）。当时 Rust 版 `normalize_core` 仍是同一套逻辑，需要同步修复；当前 `crates/dsh-core/src/maintenance.rs` 已包含该修复。
 
 ## 复现与证据
 
@@ -58,7 +60,7 @@ Cannot find package '@deepseek-ai/dsh-scope' imported from .../@deepseek-ai/dsh-
 
 ### 3) 为什么 0.2.2-rc.5 当时能装成功
 
-本机 `~/.local/share/dsh-tauri/maintenance.log` 显示，2025-11-23 装 rc.5 时，第二步 install 和 dedupe **没有** `--legacy-peer-deps`，npm 自动补装了 peer，所以成功。当前 `maintenance.py` 的 `normalize_core`（以及 Rust 版）把 `--legacy-peer-deps` 用到了全部步骤，peer 自动安装被关掉，于是在 rc.1 上必然失败。
+本机 `~/.local/share/dsh-tauri/maintenance.log` 显示，2025-11-23 装 rc.5 时，第二步 install 和 dedupe **没有** `--legacy-peer-deps`，npm 自动补装了 peer，所以成功。当时 `maintenance.py` 的 `normalize_core`（以及 Rust 版）把 `--legacy-peer-deps` 用到了全部步骤，peer 自动安装被关掉，于是在 rc.1 上必然失败。
 
 ### 4) 附带问题：npm 11 拦安装脚本
 
@@ -86,7 +88,7 @@ npm warn install-scripts 4 packages have install scripts not yet covered by allo
 | 系统 Node 22 低于 engines | 环境 | 不是本次崩溃的直接原因；仍应更新到 24 |
 | `dshmarket`、`dsh-open-code-review` 被跳过 | 插件兼容，不是 manager bug | 内核按插件声明范围跳过不兼容 bundle，服务正常启动 |
 
-## 本机已应用的修复（`scripts/maintenance.py`）
+## 本机已应用的修复（当时的 `scripts/maintenance.py`）
 
 `normalize_core` 增加两件事，原文件已备份为同目录 `maintenance.py.bak-20261212-230545`、`-231503`、`-232149`：
 
@@ -96,7 +98,7 @@ npm warn install-scripts 4 packages have install scripts not yet covered by allo
    - 其余（如 `cordis-plugin-*`）：各包声明不一致时报错，拒绝切换（沿用已有 exact-peers 的冲突策略）。
 3. dedupe 之后 best-effort 执行 `npm install-scripts approve --all` + `npm rebuild`，失败不阻断（兼容没有该命令的 npm）。
 
-回归：`python3 -m unittest test_maintenance` 40 个测试在修改前后均通过（该套件目前没有覆盖 peer-only 包的 normalize 用例，见待办）。
+回归：当时 `python3 -m unittest test_maintenance` 40 个测试在修改前后均通过（该套件没有覆盖 peer-only 包的 normalize 用例，见待办）。现行回归以 `cargo test --workspace --locked` 为准。
 
 ## 验证结果（本机）
 
@@ -108,8 +110,8 @@ npm warn install-scripts 4 packages have install scripts not yet covered by allo
 
 ## 待办建议
 
-1. **同步 Rust 版**：`crates/dsh-core/src/maintenance.rs` 的 `normalize_core` 和两处 `--legacy-peer-deps`（约 1705、1832 行）是同一套逻辑，做同样的补齐 + install-scripts 处理，保持 Python/Rust 行为一致。
+1. **Rust 版同步**：已完成。当前安装路径只走 `crates/dsh-core/src/maintenance.rs` 的 `normalize_core`；`--legacy-peer-deps` 仍用于 stage 的 `install` / `dedupe`，缺失的非 optional `@deepseek-ai/*` peer 由 normalize 补为直接依赖。
 2. **补回归测试**：构造一个“只被 peer 引用、树里不存在”的假内核包，断言 normalize 会把它加进直接依赖并装上；再构造多个包声明范围不一致的冲突用例，断言拒绝切换。
 3. **评估替代设计**：normalize 的第二步 install/dedupe 去掉 `--legacy-peer-deps`，让 npm 自动装 peer（靠已有 overrides 固定 `dsh-*` 版本）。这更接近 0.2.2-rc.5 当时的成功路径，但要验证它不会把其他 peer（如 react）以意外版本引入。
 4. **给上游的建议**：把运行时静态 import 的包放进 `dependencies`，至少 `@deepseek-ai/cordis-plugin-group` 应被 `dsh-app-boot` 或 `@deepseek-ai/dsh` 直接依赖；否则任何 `--legacy-peer-deps` 安装出来的是坏树。
-5. 把本机这三处修改 review 后提交进仓库（Python 与 Rust 两份）。
+5. 当时的 Python 修复已随维护脚本移除；现行实现以 Rust `dsh-core` 为准。
